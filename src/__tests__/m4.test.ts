@@ -6,6 +6,7 @@ import { extractItems } from '../runner';
 import { parseCopy, parseCsv, parseTsv, isCopyCommand } from '../meta/copy';
 import { matchDmpass, parseDmpassLine } from '../util/dmpass';
 import { ConfigManager } from '../config/config-manager';
+import { passwordPrompt } from '../util/prompt';
 import type { ConnectionParams } from '../core/types';
 
 describe('extractItems 多来源边界（多个 -c）', () => {
@@ -148,5 +149,14 @@ describe('ConfigManager 全局配置加载（无项目级查找，仅全局）',
     const cm = new ConfigManager();
     await cm.load();
     expect(() => cm.resolveConnection({ service: 'nope' })).toThrow(/not found/);
+  });
+});
+
+describe('passwordPrompt（对齐 psql）', () => {
+  it('带用户名：Password for user <user>: ', () => {
+    expect(passwordPrompt('SYSDBA')).toBe('Password for user SYSDBA: ');
+  });
+  it('无用户名退回 Password: ', () => {
+    expect(passwordPrompt()).toBe('Password: ');
   });
 });

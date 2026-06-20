@@ -1,7 +1,7 @@
 /**
- * 入口 - 解析全局 flag，分派非交互执行（M1）
+ * 入口 - 解析全局 flag, 分派非交互执行 (M1)
  *
- * REPL（M3）尚未实现：无 SQL 来源且 stdin 为 TTY 时打印提示。
+ * REPL (M3) 尚未实现: 无 SQL 来源且 stdin 为 TTY 时打印提示.
  */
 
 import fs from 'fs';
@@ -90,8 +90,8 @@ program
       process.exit(1);
     }
 
-    // 密码（对齐 psql）：-W 强制提示；-w 从不提示；否则未解析到且在 TTY 时提示
-    // commander：opts.password === true(-W) / false(-w) / undefined(默认)
+    // 密码 (对齐 psql) : -W 强制提示; -w 从不提示; 否则未解析到且在 TTY 时提示
+    // commander: opts.password === true(-W) / false(-w) / undefined(默认)
     const forcePrompt = opts.password === true;
     const noPrompt = opts.password === false;
     if (forcePrompt) {
@@ -105,11 +105,11 @@ program
       }
       // 仍无密码且允许提示且在 TTY → 提示输入
       if (params.password === undefined && !noPrompt && process.stdin.isTTY) {
-        params.password = await promptPassword();
+        params.password = await promptPassword(params.user);
       }
     }
 
-    // 收集 SQL 来源：-c、-f，否则非 TTY 时读 stdin
+    // 收集 SQL 来源: -c、-f, 否则非 TTY 时读 stdin
     const sources: string[] = [];
     for (const sql of opts.command as string[]) sources.push(sql);
     for (const file of opts.file as string[]) {
@@ -127,7 +127,7 @@ program
       if (piped.trim()) sources.push(piped);
     }
 
-    // 渲染选项：先取短 flag（-A/-t/-F/--csv），再用 -P pset 覆盖（对齐 psql）
+    // 渲染选项: 先取短 flag (-A/-t/-F/--csv) , 再用 -P pset 覆盖 (对齐 psql)
     const pset = parsePset(opts.pset as string[]);
     const render: RenderOptions = {
       format: resolveFormat(opts, pset),
@@ -140,7 +140,7 @@ program
       expanded: isOn(pset.expanded),
     };
 
-    // 无输入：TTY 进入 REPL（M3）；否则报错
+    // 无输入: TTY 进入 REPL (M3) ; 否则报错
     if (sources.length === 0) {
       if (process.stdin.isTTY) {
         const code = await runRepl({
@@ -171,7 +171,7 @@ program
     process.exit(code);
   });
 
-/** 解析 -P key=val 列表为 map（key 小写） */
+/** 解析 -P key=val 列表为 map (key 小写)  */
 function parsePset(items: string[]): Record<string, string> {
   const map: Record<string, string> = {};
   for (const item of items) {
@@ -189,7 +189,7 @@ function resolveFormat(
   opts: Record<string, unknown>,
   pset: Record<string, string>
 ): OutputFormat {
-  // 优先级：-P format=... > --csv > -A(unaligned) > 默认 aligned
+  // 优先级: -P format=... > --csv > -A(unaligned) > 默认 aligned
   if (pset.format !== undefined) {
     const f = pset.format.toLowerCase();
     if (FORMATS.includes(f as OutputFormat)) return f as OutputFormat;
