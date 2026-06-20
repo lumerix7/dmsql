@@ -173,7 +173,7 @@ Environment:
   Resolution order: CLI flag > config service > DM* env > built-in default.
 
 Files:
-  ~/.config/dmsql/config.{yaml,yml,json}   named services for -C (respects $XDG_CONFIG_HOME)
+  ~/.config/dmsql/config.{yaml,yml,json}    named services for -C (respects $XDG_CONFIG_HOME)
   ~/.dmpass                                 host:port:user:password lines (must be chmod 600)
   ~/.dmsqlrc                                run before the REPL prompt
   ~/.dmsql_history                          REPL command history (HISTSIZE lines, default 500)
