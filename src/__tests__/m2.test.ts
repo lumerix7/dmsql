@@ -70,17 +70,24 @@ describe('runMeta 分派', () => {
       expect(r.sql).toContain("OWNER LIKE 'APP'");
     }
   });
-  it('\\d <表> 生成表结构查询', () => {
+  it('\\d <表> 返回 describe (解析 pattern: owner/name/verbose)', () => {
     const r = runMeta('\\d users', ctx);
-    expect(r.type).toBe('query');
-    if (r.type === 'query') {
-      expect(r.sql).toContain('ALL_TAB_COLUMNS');
-      expect(r.sql).toContain("TABLE_NAME = 'USERS'");
+    expect(r.type).toBe('describe');
+    if (r.type === 'describe') {
+      expect(r.owner).toBe('APP');
+      expect(r.name).toBe('USERS');
+      expect(r.verbose).toBe(false);
     }
   });
-  it('\\d+ 含注释列', () => {
+  it('\\d 通配 *: name 转 LIKE 模式 (USER%)', () => {
+    const r = runMeta('\\d user*', ctx);
+    expect(r.type).toBe('describe');
+    if (r.type === 'describe') expect(r.name).toBe('USER%');
+  });
+  it('\\d+ 设 verbose=true', () => {
     const r = runMeta('\\d+ users', ctx);
-    if (r.type === 'query') expect(r.sql).toContain('ALL_COL_COMMENTS');
+    expect(r.type).toBe('describe');
+    if (r.type === 'describe') expect(r.verbose).toBe(true);
   });
   it('\\conninfo 返回文本', () => {
     const r = runMeta('\\conninfo', ctx);

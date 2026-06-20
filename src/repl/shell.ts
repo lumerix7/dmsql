@@ -20,6 +20,7 @@ import { extractItems } from '../runner';
 import { CliError } from '../core/error-mapper';
 import { renderResult } from '../render';
 import { runMeta } from '../meta/registry';
+import { renderDescribe } from '../meta/describe';
 import { parseCopy, runCopy } from '../meta/copy';
 import { VarStore, interpolate, applySetCommand, varIsOn, echoesQueries } from '../core/vars';
 import { isClientCommand, runClientCommand } from '../meta/client';
@@ -359,8 +360,25 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
             process.stdout.write(r.text + '\n');
             return false;
           }
+          const echoHidden = varIsOn(vars.get('ECHO_HIDDEN'));
+          // \d <table>: 多区块表结构 (列 + 索引 + 约束) , 受 \o 影响
+          if (r.type === 'describe') {
+            await ensureOpen();
+            await renderDescribe(
+              conn,
+              { owner: r.owner, name: r.name, verbose: r.verbose },
+              render,
+              qout(),
+              {
+                echoSql: echoHidden
+                  ? (sql) => process.stderr.write(chalk.gray(sql + '\n'))
+                  : undefined,
+              }
+            );
+            return false;
+          }
           // ECHO_HIDDEN=on: 回显 \d* 等元命令生成的字典 SQL
-          if (varIsOn(vars.get('ECHO_HIDDEN'))) {
+          if (echoHidden) {
             process.stderr.write(chalk.gray(r.sql + '\n'));
           }
           await ensureOpen();

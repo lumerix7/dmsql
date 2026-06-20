@@ -19,7 +19,7 @@
 - [x] runner 行级分离 SQL / 元命令 (`extractItems`) , 惰性建连 (`\? \conninfo` 离线可用)
 - [x] pager (`$PAGER`, 默认 `less -FSRX`) , TTY 检测, EPIPE 容错
 - [x] `\x` 扩展显示 (`-P expanded=on` / `renderExpanded`) , `-P border=0|1|2`, `-P pager=on|off`
-- [ ] sql-splitter 完善 PL-SQL 块识别 (留待)
+- [x] sql-splitter 识别 PL/SQL 块 (匿名 BEGIN/DECLARE 与 CREATE PROCEDURE/FUNCTION/PACKAGE/TRIGGER/TYPE) , 块内 `;` 不终止, 独占行 `/` 终止 (对齐 DM disql)
 - [ ] 开关类 `\timing` / `\pset` / `\set` (随 REPL 状态, 移至 M3)
 
 ## M3 -- REPL (当前)
@@ -53,3 +53,4 @@
 - [x] 高频客户端命令: `\g` `\gx` `\p` `\r` `\o` `\!` `\cd` `\echo` `\qecho` `\watch`
 - [x] 对象内省: `\ds` `\sf` `\sv` `\dt+` `\dtS` (CLOB 定义按需经 `fetchInfo` 转字符串, 仅 `\sv`/`\sf`)
 - [x] `.dmsqlrc` 启动脚本 (对齐 `.psqlrc`, 支持 `$DMSQLRC` 覆盖)
+- [x] `\d <pat>` 多区块增强 + 通配 (对齐 psql) : 解析匹配的表/视图, 逐个输出 列 + Indexes + Primary key + Foreign-key + Check (空区块跳过, `src/meta/describe.ts`)

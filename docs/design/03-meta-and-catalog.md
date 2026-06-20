@@ -12,8 +12,8 @@ REPL 与 `-c`/`-f` 都可用. 真正查 DM 数据字典生成结果.
 | `\df [pat]`                         | 函数/过程              | `ALL_OBJECTS` |
 | `\ds [pat]`                         | 序列                   | `ALL_SEQUENCES` |
 | `\du`                               | 用户/角色              | `DBA_USERS` / `DBA_ROLES` |
-| `\d <table>`                        | 表结构                 | `ALL_TAB_COLUMNS` |
-| `\d+ <table>`                       | 表结构详细             | 上 + `ALL_COL_COMMENTS` |
+| `\d <pat>`                          | 表/视图结构 (多区块, 支持通配) | 解析 `ALL_OBJECTS` + 列 `ALL_TAB_COLUMNS` + 索引 `ALL_INDEXES`/`ALL_IND_COLUMNS` + 主键/外键/检查 `ALL_CONSTRAINTS`/`ALL_CONS_COLUMNS` |
+| `\d+ <pat>`                         | 表结构详细             | 上 + 列注释 `ALL_COL_COMMENTS` |
 | `\dt+`                              | 表 + 注释              | `ALL_TABLES` + `ALL_TAB_COMMENTS` |
 | `\dtS` (S 修饰)                     | 跨所有 schema (含系统) | owner 不限当前 schema |
 | `\sv <view>`                        | 视图定义源码           | `ALL_VIEWS.TEXT` (CLOB→字符串)  |
@@ -51,4 +51,5 @@ REPL-only (查询缓冲/会话, `repl/shell.ts`) :
 - `pat` 支持 psql 风格通配 (`*`/`?` → SQL `LIKE`) , 默认按当前 schema 过滤; `S` 修饰跨所有 schema.
 - `+` 详细, `S` 系统对象两个尾部修饰可组合 (如 `\dt+`, `\dtS`) .
 - 元命令实现集中在 `src/meta/catalog.ts` (SQL 模板) + `src/meta/registry.ts` (注册与解析) + `src/meta/client.ts` (客户端命令) .
+- `\d <pat>` 支持通配 (对齐 psql) : `src/meta/describe.ts` 先用 `resolveRelations` (查 `ALL_OBJECTS`) 解析出所有匹配的表/视图, 再对每个输出多区块详情 (列 / Indexes / Primary key / Foreign-key / Check) ; 表头按类型显示 `Table`/`View`, 视图只有列区块. 空区块跳过, 无匹配即"Did not find any relation". 列名拼接用 `LISTAGG`. autoCommit 透传 (`-1` 下不提交挂起事务) .
 - CLOB 列 (视图/源码定义) 按需以字符串取回: `\sv`/`\sf` 调 `runStatement(..., fetchClobAsString=true)`, 对源码列 `TEXT` 设 `fetchInfo`; 普通查询保持默认 (resultSet 下为 Lob 对象) , 避免大 CLOB 全量入内存.

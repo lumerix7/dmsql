@@ -16,7 +16,6 @@ import {
   listIndexes,
   listFunctions,
   listSequences,
-  describeTable,
   showView,
   showFunction,
 } from './catalog';
@@ -25,9 +24,10 @@ export interface MetaContext {
   params: ConnectionParams;
 }
 
-/** 元命令结果: 跑查询并渲染 / 跑查询按源码原样输出 / 直接输出文本 / 停止执行 */
+/** 元命令结果: 跑查询并渲染 / 表结构 (按 pattern 解析匹配关系) / 源码原样输出 / 文本 / 停止 */
 export type MetaResult =
   | { type: 'query'; sql: string }
+  | { type: 'describe'; owner: string; name: string; verbose: boolean }
   | { type: 'source'; sql: string }
   | { type: 'text'; text: string }
   | { type: 'quit' };
@@ -96,8 +96,9 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
         // \d 无参: 列出表
         return { type: 'query', sql: listTables(parsePattern(undefined, owner)) };
       }
+      // pattern 可含通配: 渲染层先解析出所有匹配关系, 再逐个输出多区块详情 (对齐 psql)
       const p = parsePattern(arg, owner);
-      return { type: 'query', sql: describeTable(p.owner, p.like, verbose) };
+      return { type: 'describe', owner: p.owner, name: p.like, verbose };
     }
     case 'conninfo':
       return { type: 'text', text: conninfo(ctx.params) };

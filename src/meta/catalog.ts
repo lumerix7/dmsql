@@ -127,6 +127,16 @@ export function listFunctions(p: Pattern): string {
   );
 }
 
+/** \d <pat> 把通配 pattern 解析为匹配的关系 (表/视图) 列表; owner/like 为已大写的 LIKE 模式 */
+export function resolveRelations(owner: string, like: string): string {
+  return (
+    `SELECT OWNER, OBJECT_NAME, OBJECT_TYPE FROM ALL_OBJECTS ` +
+    `WHERE OBJECT_TYPE IN ('TABLE','VIEW') ` +
+    `AND OWNER LIKE '${owner}' AND OBJECT_NAME LIKE '${like}' ` +
+    `ORDER BY OWNER, OBJECT_NAME`
+  );
+}
+
 /** \d <table> 表结构 */
 export function describeTable(owner: string, name: string, verbose: boolean): string {
   const comment = verbose ? `, C.COMMENTS AS "Comment"` : '';
@@ -144,5 +154,56 @@ export function describeTable(owner: string, name: string, verbose: boolean): st
     `FROM ALL_TAB_COLUMNS T ${join}` +
     `WHERE T.OWNER = '${lit(owner)}' AND T.TABLE_NAME = '${lit(name)}' ` +
     `ORDER BY T.COLUMN_ID`
+  );
+}
+
+/** \d <table> 索引区块: 索引名 + 是否唯一 + 列 (LISTAGG 拼列) */
+export function describeIndexes(owner: string, name: string): string {
+  return (
+    `SELECT i.INDEX_NAME AS "Index", ` +
+    `DECODE(i.UNIQUENESS,'UNIQUE','unique','') AS "Unique", ` +
+    `LISTAGG(c.COLUMN_NAME, ', ') WITHIN GROUP (ORDER BY c.COLUMN_POSITION) AS "Columns" ` +
+    `FROM ALL_INDEXES i ` +
+    `JOIN ALL_IND_COLUMNS c ON c.INDEX_OWNER = i.OWNER AND c.INDEX_NAME = i.INDEX_NAME ` +
+    `WHERE i.TABLE_OWNER = '${lit(owner)}' AND i.TABLE_NAME = '${lit(name)}' ` +
+    `GROUP BY i.INDEX_NAME, i.UNIQUENESS ` +
+    `ORDER BY i.INDEX_NAME`
+  );
+}
+
+/** \d <table> 主键区块: 约束名 + 列 */
+export function describePrimaryKey(owner: string, name: string): string {
+  return (
+    `SELECT a.CONSTRAINT_NAME AS "Name", ` +
+    `(SELECT LISTAGG(cc.COLUMN_NAME, ', ') WITHIN GROUP (ORDER BY cc.POSITION) ` +
+    `FROM ALL_CONS_COLUMNS cc WHERE cc.OWNER = a.OWNER AND cc.CONSTRAINT_NAME = a.CONSTRAINT_NAME) AS "Columns" ` +
+    `FROM ALL_CONSTRAINTS a ` +
+    `WHERE a.OWNER = '${lit(owner)}' AND a.TABLE_NAME = '${lit(name)}' AND a.CONSTRAINT_TYPE = 'P'`
+  );
+}
+
+/** \d <table> 外键区块: 约束名 + 本表列 + 引用表 + 引用列 (标量子查询避免笛卡尔积) */
+export function describeForeignKeys(owner: string, name: string): string {
+  return (
+    `SELECT a.CONSTRAINT_NAME AS "Name", ` +
+    `(SELECT LISTAGG(cc.COLUMN_NAME, ', ') WITHIN GROUP (ORDER BY cc.POSITION) ` +
+    `FROM ALL_CONS_COLUMNS cc WHERE cc.OWNER = a.OWNER AND cc.CONSTRAINT_NAME = a.CONSTRAINT_NAME) AS "Columns", ` +
+    `r.TABLE_NAME AS "References", ` +
+    `(SELECT LISTAGG(rc.COLUMN_NAME, ', ') WITHIN GROUP (ORDER BY rc.POSITION) ` +
+    `FROM ALL_CONS_COLUMNS rc WHERE rc.OWNER = a.R_OWNER AND rc.CONSTRAINT_NAME = a.R_CONSTRAINT_NAME) AS "Ref columns" ` +
+    `FROM ALL_CONSTRAINTS a ` +
+    `JOIN ALL_CONSTRAINTS r ON r.OWNER = a.R_OWNER AND r.CONSTRAINT_NAME = a.R_CONSTRAINT_NAME ` +
+    `WHERE a.OWNER = '${lit(owner)}' AND a.TABLE_NAME = '${lit(name)}' AND a.CONSTRAINT_TYPE = 'R' ` +
+    `ORDER BY a.CONSTRAINT_NAME`
+  );
+}
+
+/** \d <table> 检查约束区块: 约束名 + 条件 (DM 不为 NOT NULL 自动生成 check, 故无需过滤) */
+export function describeChecks(owner: string, name: string): string {
+  return (
+    `SELECT CONSTRAINT_NAME AS "Name", SEARCH_CONDITION AS "Check" ` +
+    `FROM ALL_CONSTRAINTS ` +
+    `WHERE OWNER = '${lit(owner)}' AND TABLE_NAME = '${lit(name)}' AND CONSTRAINT_TYPE = 'C' ` +
+    `ORDER BY CONSTRAINT_NAME`
   );
 }

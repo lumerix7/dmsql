@@ -107,6 +107,17 @@ local=# \q
 `~/.dm_history` 历史, `\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
 REPL 内输入不经 shell, `v$` 视图天然免疫 `$` 展开问题.
 
+PL/SQL 块 (匿名 `BEGIN`/`DECLARE`, 或 `CREATE [OR REPLACE] PROCEDURE`/`FUNCTION`/`PACKAGE`/`TRIGGER`/`TYPE`)
+内部的 `;` 不作语句终止, 以**独占一行的 `/`** 终止 (对齐 DM disql / sqlplus); `-c`/`-f`/管道同理:
+
+```
+local=# create or replace procedure p as
+local-# begin
+local-#   insert into t values (1);
+local-# end;
+local-# /                    -- 独占行 / 编译/执行该块
+```
+
 启动脚本 `~/.dmsqlrc` (或 `$DMSQLRC`, 对齐 `.psqlrc`): 进入 REPL 前逐条执行其中的 `\pset` / `\set` / `\timing` 等.
 
 REPL 查询缓冲与会话命令:
@@ -130,8 +141,9 @@ local=# \echo done               -- 写 stdout; \qecho 写查询输出 (受 \o �
 dmsql -c '\dt'                # 列当前 schema 的表
 dmsql -c '\dt sys.*'          # 列 SYS 下所有表 (schema.通配)
 dmsql -c '\dt+'               # 表 + 注释; \dtS 跨所有 schema (含系统)
-dmsql -c '\d users'           # 表结构 (列/类型/可空/默认)
-dmsql -c '\d+ users'          # 表结构 + 注释
+dmsql -c '\d users'           # 表/视图结构: 列 + 索引 + 主键 + 外键 + 检查约束 (空区块自动省略)
+dmsql -c '\d user*'           # 通配: 逐个描述所有匹配的表/视图 (对齐 psql)
+dmsql -c '\d+ users'          # 上 + 列注释
 dmsql -c '\dn'                # schema · \du 用户 · \dv 视图 · \di 索引 · \df 函数 · \ds 序列
 dmsql -c '\sv myview'         # 视图定义源码 · \sf myfunc 函数/过程源码
 dmsql -c '\l'                 # 数据库 · \conninfo 连接信息 · \? 帮助

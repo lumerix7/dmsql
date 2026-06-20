@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Writable } from 'stream';
-import { splitStatements } from '../core/sql-splitter';
+import { splitStatements, splitWithRemainder } from '../core/sql-splitter';
 import { mapError } from '../core/error-mapper';
 import { renderAligned, renderUnaligned } from '../render/table';
 import { renderCsv, renderJson } from '../render/formats';
@@ -67,6 +67,51 @@ describe('sql-splitter', () => {
   });
 });
 
+describe('sql-splitter PL/SQL 块 + / 终止符', () => {
+  it('匿名块内部 ; 不终止, 独占行 / 终止', () => {
+    expect(splitStatements('begin null; end;\n/')).toEqual(['begin null; end;']);
+  });
+
+  it('CREATE PROCEDURE 内部多个 ; 不终止, / 终止', () => {
+    const sql =
+      'create or replace procedure p as\nbegin\n  insert into t values (1);\n  commit;\nend;\n/';
+    expect(splitStatements(sql)).toEqual([
+      'create or replace procedure p as\nbegin\n  insert into t values (1);\n  commit;\nend;',
+    ]);
+  });
+
+  it('块后接普通语句: / 分隔, ; 正常终止', () => {
+    const sql = 'begin null; end;\n/\nselect 1 from dual;';
+    expect(splitStatements(sql)).toEqual(['begin null; end;', 'select 1 from dual']);
+  });
+
+  it('独占行 / 也能终止普通 SELECT (sqlplus 习惯)', () => {
+    expect(splitStatements('select 1 from dual\n/')).toEqual(['select 1 from dual']);
+  });
+
+  it('除号 / 不是终止符 (同行有内容)', () => {
+    expect(splitStatements('select 10/2 from dual;')).toEqual(['select 10/2 from dual']);
+  });
+
+  it('CREATE TABLE 不是 PL/SQL 块: ; 正常终止', () => {
+    expect(splitStatements('create table t (id int); select 1 from dual;')).toEqual([
+      'create table t (id int)',
+      'select 1 from dual',
+    ]);
+  });
+
+  it('REPL: 未见 / 时整个块留在 remainder (续行累积)', () => {
+    const r = splitWithRemainder('begin\n  null;');
+    expect(r.statements).toEqual([]);
+    expect(r.remainder).toContain('begin');
+  });
+
+  it('前导注释不影响块判定', () => {
+    const sql = '-- 建过程\nbegin null; end;\n/';
+    expect(splitStatements(sql)).toEqual(['-- 建过程\nbegin null; end;']);
+  });
+});
+
 describe('error-mapper v$ 提示', () => {
   it('-2106 + 裸 v 触发 v$ 提示', () => {
     const e = mapError(
@@ -117,7 +162,7 @@ describe('render aligned', () => {
     expect(text).not.toContain('NAME');
   });
 
-  it('border=1 分隔线 + 与表头 | 严格同列（修首列多一个 - 的 off-by-one）', async () => {
+  it('border=1 分隔线 + 与表头 | 严格同列 (修首列多一个 - 的 off-by-one) ', async () => {
     const c: ColumnMeta[] = [{ name: 'Name' }, { name: 'Status' }];
     const text = await capture((out) =>
       renderAligned(
@@ -133,13 +178,13 @@ describe('render aligned', () => {
     const lines = text.split('\n');
     const header = lines[0];
     const rule = lines[1];
-    // 首段 = 列宽 + 1（border=1 首列无外框，只有内侧 1 个空格）；w0=12 → 13 个 '-'
+    // 首段 = 列宽 + 1 (border=1 首列无外框, 只有内侧 1 个空格) ; w0=12 → 13 个 '-'
     expect(rule).toBe('-------------+--------');
     // '+' 必须落在表头 '|' 同一列
     expect(rule.indexOf('+')).toBe(header.indexOf('|'));
   });
 
-  it('border=2 外框拐角仍与 | 同列（回归保护）', async () => {
+  it('border=2 外框拐角仍与 | 同列 (回归保护) ', async () => {
     const text = await capture((out) =>
       renderAligned(
         cols,

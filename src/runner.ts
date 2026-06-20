@@ -13,6 +13,7 @@ import { CliError } from './core/error-mapper';
 import { renderResult } from './render';
 import { createPager } from './render/pager';
 import { isMetaCommand, runMeta } from './meta/registry';
+import { renderDescribe } from './meta/describe';
 import { isCopyCommand, parseCopy, runCopy } from './meta/copy';
 import { isClientCommand, runClientCommand } from './meta/client';
 import {
@@ -121,8 +122,26 @@ export async function run(opts: RunOptions): Promise<number> {
             out.write(r.text + '\n');
             continue;
           }
+          const echoHidden = varIsOn(vars.get('ECHO_HIDDEN'));
+          // \d <table>: 多区块表结构 (列 + 索引 + 约束)
+          if (r.type === 'describe') {
+            await ensureOpen();
+            await renderDescribe(
+              conn,
+              { owner: r.owner, name: r.name, verbose: r.verbose },
+              opts.render,
+              out,
+              {
+                autoCommit,
+                echoSql: echoHidden
+                  ? (sql) => process.stderr.write(chalk.gray(sql + '\n'))
+                  : undefined,
+              }
+            );
+            continue;
+          }
           // query | source: 字典 SQL 不插值; ECHO_HIDDEN 时回显
-          if (varIsOn(vars.get('ECHO_HIDDEN'))) process.stderr.write(chalk.gray(r.sql + '\n'));
+          if (echoHidden) process.stderr.write(chalk.gray(r.sql + '\n'));
           await ensureOpen();
           const result = await runStatement(conn, r.sql, [], undefined, autoCommit, r.type === 'source');
           if (r.type === 'source') await writeSource(result, out);

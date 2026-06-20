@@ -409,6 +409,37 @@ describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', 
     expect(code).toBe(1);
     expect(runStatementMock).toHaveBeenCalledTimes(1);
   });
+
+  it('-1 下 \\d 解析与各区块均以 autoCommit=false 执行 (不提交挂起事务)', async () => {
+    // 解析器 (ALL_OBJECTS) 返回一张表, 触发后续 5 个区块查询; 都应 autoCommit=false
+    runStatementMock.mockImplementation(async (_conn: unknown, sql: string) => {
+      if (String(sql).includes('ALL_OBJECTS')) {
+        return {
+          kind: 'query',
+          columns: [],
+          rows: (async function* () {
+            yield { OWNER: 'SYSDBA', OBJECT_NAME: 'T', OBJECT_TYPE: 'TABLE' };
+          })(),
+        };
+      }
+      return { kind: 'query', columns: [], rows: (async function* () {})() };
+    });
+    const code = await run({
+      params: baseParams,
+      sources: ['\\d t'],
+      render: baseRender,
+      quiet: true,
+      verbose: false,
+      pager: false,
+      singleTransaction: true,
+    });
+    expect(code).toBe(0);
+    expect(runStatementMock).toHaveBeenCalled();
+    // runStatement(conn, sql, binds, batch, autoCommit, ...) -- 第 5 个参数 (idx 4) 必须为 false
+    for (const call of runStatementMock.mock.calls) {
+      expect(call[4]).toBe(false);
+    }
+  });
 });
 
 describe('脚本能力辅助函数', () => {
