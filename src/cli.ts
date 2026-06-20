@@ -158,6 +158,17 @@ program
   .addHelpText(
     'after',
     `
+Print options (-P key=val, repeatable; or \\pset key val in REPL):
+  format       aligned | wrapped | unaligned | csv | tsv | json   (default aligned)
+  columns      <int>   target width for wrapped (0 = terminal width / 80)
+  null         <str>   text shown for NULL (default empty)
+  fieldsep     <str>   field separator for unaligned (default |)
+  tuples_only  on | off            rows only, no header/footer
+  border       0 | 1 | 2           none / inner rules / full box
+  linestyle    ascii | unicode     box-drawing style
+  expanded     on | off | auto     one column per line; auto = only when too wide
+  pager        on | off            pipe output through $PAGER
+
 Control variables (set with -v/--set or \\set in REPL; affect execution):
   ON_ERROR_STOP=on    stop at first error (default off: continue; exit code still 1; -1 implies on)
   ECHO=queries|all    echo SQL sent to server (same as -e); echoed to stderr

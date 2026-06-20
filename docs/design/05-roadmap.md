@@ -51,11 +51,12 @@
 - [x] `ON_ERROR_STOP`: 默认出错继续 (对齐 psql, 退出码仍为 1); `on` 或 `-1` 时首错即停
 - [x] `-e` / `--echo-queries` (`ECHO=queries`) , `-E` / `--echo-hidden` (`ECHO_HIDDEN`); 回显走 stderr
 - [x] 高频客户端命令: `\g` `\gx` `\p` `\r` `\o` `\!` `\cd` `\echo` `\qecho` `\watch`
-- [x] 对象内省: `\ds` `\sf` `\sv` `\dt+` `\dtS` (CLOB 定义按需经 `fetchInfo` 转字符串, 仅 `\sv`/`\sf`)
+- [x] 对象内省: `\ds` `\sf` `\sv` `\dt+` `\dtS` (CLOB 定义经全局 `fetchAsString` 转字符串)
 - [x] `.dmsqlrc` 启动脚本 (对齐 `.psqlrc`, 支持 `$DMSQLRC` 覆盖)
 - [x] `\d <pat>` 多区块增强 + 通配 (对齐 psql) : 解析匹配的表/视图, 逐个输出 列 + Indexes + Primary key + Foreign-key + Check (空区块跳过, `src/meta/describe.ts`)
 - [x] 脚本流程控制: `\if`/`\elif`/`\else`/`\endif` 条件块 (两路通用, `src/core/cond.ts`) ; `\gexec` 把结果每格当 SQL 执行 (REPL-only, 同 `\g` 家族)
 - [x] `format=wrapped` (超宽列折行, 对齐 psql `\pset format wrapped`) : 收窄最宽列至目标宽度 (`\pset columns` / `-P columns` / 终端宽), 续行末尾 `+` 标记 (`render/table.ts` `renderWrapped`)
 - [x] 小功能打磨: Tab 补全 (`\pset` 键/值, `\x` 值, `\d*`/`\sv`/`\sf` 后补表名) ; `\x auto` (超宽自动转扩展) ; `\copy` 支持 `null`/`delimiter` ; `\password` (隐藏输入改密, 不进历史)
 - [x] `-l`/`--list` 列 schema 后退出 (等价 `\dn`, 尊重输出格式) ; `--list-services` 列配置 service 后退出 (不连库, dmsql 特有)
+- [x] 取数类型修复: BIGINT (JS `bigint` → 十进制串, 不再 "Do not know how to serialize a BigInt") ; CLOB 普通 select 显示全文 (不再 `[object Object]`) ; BLOB → `0x` 十六进制; 高精度 NUMBER 不再被 double 截断 (全局 `fetchAsString=[CLOB,NUMBER]` + `fetchAsBuffer=[BLOB]` + `cellToString` 健壮化)
 - [x] `\c` 增强 (对齐 psql) : `\c [schema [user [host [port]]]]` -- 用户/主机不变仅 `SET SCHEMA`; 改用户/主机→重连 (密码: 复用/.dmpass/隐藏提示) ; 决策抽成纯函数 `repl/connect-plan.ts` (可测) . 切 service 独立成 `\cs <service>` (psql `\C` 已用作设标题) , 修掉"非 service 名报错 / service 无密码即失败"

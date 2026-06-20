@@ -151,7 +151,7 @@ export async function run(opts: RunOptions): Promise<number> {
           // query | source: 字典 SQL 不插值; ECHO_HIDDEN 时回显
           if (echoHidden) process.stderr.write(chalk.gray(r.sql + '\n'));
           await ensureOpen();
-          const result = await runStatement(conn, r.sql, [], undefined, autoCommit, r.type === 'source');
+          const result = await runStatement(conn, r.sql, [], undefined, autoCommit);
           if (r.type === 'source') await writeSource(result, out);
           else if (result.kind === 'query') await renderResult(result, opts.render, out);
           continue;

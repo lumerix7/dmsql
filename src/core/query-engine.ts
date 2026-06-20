@@ -14,20 +14,30 @@ import { mapError } from './error-mapper';
 
 const DEFAULT_BATCH = 1000;
 
+// CLI 取数策略 (全局, 单进程安全):
+// - CLOB → 字符串 (否则 resultSet 下是 Lob 对象, 渲染成 "[object Object]"; `\sv`/`\sf` 也依赖此)
+// - NUMBER → 字符串 (避免大整数/高精度被 JS double 截断成科学计数法)
+// - BLOB → Buffer (否则也是 Lob 对象; cellToString 再转 0x 十六进制, 与 varbinary 一致)
+// 代价: 巨大 LOB 会整列入内存 -- CLI 交互场景可接受 (psql 同样取全文) , 海量导出请用 \copy / 选列.
+const d = dmdb as unknown as {
+  fetchAsString: number[];
+  fetchAsBuffer: number[];
+  CLOB: number;
+  NUMBER: number;
+  BLOB: number;
+};
+d.fetchAsString = [d.CLOB, d.NUMBER];
+d.fetchAsBuffer = [d.BLOB];
+
 /**
  * 执行单条语句, 自动区分查询 / DML.
- *
- * fetchClobAsString: 仅 `\sv`/`\sf` 源码列 (CLOB) 用, 按需把该列以字符串取回;
- * 否则 resultSet 下 CLOB 是 Lob 对象, 会渲染成 "[object Object]". 普通查询保持
- * 默认 (Lob), 避免把大 CLOB 全量读入内存. 源码查询固定取列名 TEXT.
  */
 export async function runStatement(
   conn: Connection,
   sql: string,
   binds: unknown[] = [],
   batch = DEFAULT_BATCH,
-  autoCommit = true,
-  fetchClobAsString = false
+  autoCommit = true
 ): Promise<StatementResult> {
   const raw = conn.raw();
   let result: dmdb.Result<Row>;
@@ -36,9 +46,6 @@ export async function runStatement(
       resultSet: true,
       outFormat: dmdb.OUT_FORMAT_OBJECT,
       autoCommit,
-      ...(fetchClobAsString
-        ? { fetchInfo: { TEXT: { type: (dmdb as unknown as { STRING: number }).STRING } } }
-        : {}),
     });
   } catch (error) {
     throw mapError(error, sql);

@@ -66,4 +66,4 @@ REPL-only (查询缓冲/会话, `repl/shell.ts`) :
 - `+` 详细, `S` 系统对象两个尾部修饰可组合 (如 `\dt+`, `\dtS`) .
 - 元命令实现集中在 `src/meta/catalog.ts` (SQL 模板) + `src/meta/registry.ts` (注册与解析) + `src/meta/client.ts` (客户端命令) .
 - `\d <pat>` 支持通配 (对齐 psql) : `src/meta/describe.ts` 先用 `resolveRelations` (查 `ALL_OBJECTS`) 解析出所有匹配的表/视图, 再对每个输出多区块详情 (列 / Indexes / Primary key / Foreign-key / Check) ; 表头按类型显示 `Table`/`View`, 视图只有列区块. 空区块跳过, 无匹配即"Did not find any relation". 列名拼接用 `LISTAGG`. autoCommit 透传 (`-1` 下不提交挂起事务) .
-- CLOB 列 (视图/源码定义) 按需以字符串取回: `\sv`/`\sf` 调 `runStatement(..., fetchClobAsString=true)`, 对源码列 `TEXT` 设 `fetchInfo`; 普通查询保持默认 (resultSet 下为 Lob 对象) , 避免大 CLOB 全量入内存.
+- 取数类型策略 (`query-engine.ts` 全局): `fetchAsString=[CLOB,NUMBER]` -- CLOB 取全文 (否则 resultSet 下是 Lob 对象, 渲染成 `[object Object]`; `\sv`/`\sf` 也靠此) , NUMBER 取字符串避免大整数/高精度被 JS double 截断; `fetchAsBuffer=[BLOB]` -- BLOB 取 Buffer (再由 `cellToString` 转 `0x` 十六进制) . BIGINT 若返回 JS `bigint`, 由 `render/value.ts cellToString` 转十进制串 (不进 JSON.stringify) . 代价: 巨大 LOB 整列入内存, 海量导出请用 `\copy` / 选列.

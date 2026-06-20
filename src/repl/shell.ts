@@ -511,7 +511,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
             process.stderr.write(chalk.gray(r.sql + '\n'));
           }
           await ensureOpen();
-          const result = await runStatement(conn, r.sql, [], undefined, true, r.type === 'source');
+          const result = await runStatement(conn, r.sql, [], undefined, true);
           if (r.type === 'source') {
             // \sf / \sv: 单列文本逐行原样输出 (受 \o 影响, 接入分页)
             if (result.kind === 'query') {

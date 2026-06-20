@@ -4,6 +4,7 @@ import { splitStatements, splitWithRemainder } from '../core/sql-splitter';
 import { mapError } from '../core/error-mapper';
 import { renderAligned, renderWrapped, renderAuto, renderUnaligned } from '../render/table';
 import { renderCsv, renderJson } from '../render/formats';
+import { cellToString } from '../render/value';
 import type { ColumnMeta, RenderOptions, Row } from '../core/types';
 
 /** 把 async 渲染输出收集为字符串 */
@@ -40,6 +41,31 @@ const baseOpts: RenderOptions = {
   lineStyle: 'ascii',
   expanded: false,
 };
+
+describe('cellToString (类型序列化)', () => {
+  it('BigInt → 十进制串 (不进 JSON.stringify)', () => {
+    expect(cellToString(9223372036854775807n)).toBe('9223372036854775807');
+  });
+  it('number / boolean / string', () => {
+    expect(cellToString(42)).toBe('42');
+    expect(cellToString(true)).toBe('true');
+    expect(cellToString('hi')).toBe('hi');
+  });
+  it('null/undefined → null', () => {
+    expect(cellToString(null)).toBeNull();
+    expect(cellToString(undefined)).toBeNull();
+  });
+  it('Buffer → 0x 十六进制', () => {
+    expect(cellToString(Buffer.from([0xab, 0x01]))).toBe('0xAB01');
+  });
+  it('对象含 BigInt 不抛 (BigInt 安全 JSON)', () => {
+    expect(() => cellToString({ n: 10n })).not.toThrow();
+    expect(cellToString({ n: 10n })).toContain('10');
+  });
+  it('有自定义 toString 的对象 → 用其 toString (如数值包装)', () => {
+    expect(cellToString({ toString: () => '12345' })).toBe('12345');
+  });
+});
 
 describe('sql-splitter', () => {
   it('按分号拆分多条语句', () => {
