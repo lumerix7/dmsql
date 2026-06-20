@@ -446,7 +446,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           return false;
         case 'copy': {
           await ensureOpen();
-          const msg = await runCopy(conn, parseCopy(input), render);
+          const msg = await runCopy(conn, parseCopy(input), true);
           process.stdout.write(chalk.gray(msg + '\n'));
           return false;
         }
@@ -456,6 +456,25 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         case 'e':
           await editAndRun();
           return false;
+        case 'password': {
+          // \password [user]: 隐藏输入两次, 改密 (ALTER USER) ; 密码不上命令行/不进历史
+          const target = arg || params.user;
+          const pw1 = await askHidden(rl, `Enter new password for user "${target}": `);
+          const pw2 = await askHidden(rl, 'Enter it again: ');
+          if (pw1 !== pw2) {
+            printError(new Error('passwords do not match'));
+            return false;
+          }
+          if (!pw1) {
+            printError(new Error('password is empty; aborted'));
+            return false;
+          }
+          await ensureOpen();
+          const q = (s: string): string => s.replace(/"/g, '""'); // 标识符引号转义
+          await runStatement(conn, `ALTER USER "${q(target)}" IDENTIFIED BY "${q(pw1)}"`);
+          process.stdout.write(chalk.gray(`password changed for user "${target}"\n`));
+          return false;
+        }
         default: {
           // 字典/文本/源码类元命令交给 runMeta
           const r = runMeta(input, { params });
@@ -732,6 +751,34 @@ function runPager(file: string): void {
       /* 忽略 */
     }
   }
+}
+
+/**
+ * 用 REPL 现有 rl 提问并隐藏输入 (用于 \password) : 屏蔽击键回显, 并把可能记入历史的答案删除.
+ * 在 line 钩子内调用安全: 待答期间 rl.question 拦截行事件, 不会重入 handleLine.
+ */
+function askHidden(rl: readline.Interface, prompt: string): Promise<string> {
+  return new Promise((resolve) => {
+    const rlAny = rl as unknown as {
+      _writeToOutput: (s: string) => void;
+      output: NodeJS.WritableStream;
+      history?: string[];
+    };
+    const origWrite = rlAny._writeToOutput;
+    const hist = rlAny.history;
+    const before = Array.isArray(hist) ? hist.length : 0;
+    rlAny._writeToOutput = (str: string): void => {
+      if (str.includes(prompt)) rlAny.output.write(prompt); // 只回显提示串, 吞掉击键
+    };
+    rl.resume();
+    rl.question(prompt, (answer: string) => {
+      rlAny._writeToOutput = origWrite;
+      // 删除可能被记入历史的密码行 (防泄漏到 ~/.dmsql_history)
+      if (Array.isArray(hist) && hist.length > before) hist.splice(0, hist.length - before);
+      process.stdout.write('\n');
+      resolve(answer);
+    });
+  });
 }
 
 /** 结束并关闭写流, 等到真正 close (出错的流也会 close) , 已关闭则直接返回.  */

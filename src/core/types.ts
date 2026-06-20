@@ -63,6 +63,8 @@ export interface RenderOptions {
   lineStyle: 'ascii' | 'unicode';
   /** 扩展显示: 每列一行 (对齐 psql \x / -P expanded)  */
   expanded: boolean;
+  /** 扩展显示 auto (对齐 psql \x auto) : 表宽超目标宽度时才转扩展显示 */
+  expandedAuto?: boolean;
   /** wrapped 格式的目标宽度 (对齐 psql \pset columns) ; 0/未设 → 终端宽度, 非 TTY 回退 80 */
   columns?: number;
 }

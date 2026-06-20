@@ -102,6 +102,7 @@ local=# \q
 ```
 
 提示符末尾 `#` 表示超管 (SYSDBA), 普通用户为 `>` (对齐 psql) . REPL 启动即建连, 连不上直接报错退出.
+`\password [user]` 交互改密 (隐藏输入, 不进历史/不上命令行) . Tab 补全覆盖元命令, 表名 (`\d` 后) , `\pset` 键与取值.
 
 特性: 多行累积 (`;` 结束) , Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) ,
 `~/.dmsql_history` 历史 (默认 500 条, `0`=不留历史, 对齐 psql `HISTSIZE`; `\set HISTSIZE` / `-v` / `history.size` 可调) , `\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
@@ -191,6 +192,7 @@ dmsql -c 'select 1' -P null=NULL            # NULL 显示串
 dmsql -c 'select 1' -P fieldsep=,           # 非对齐字段分隔符
 dmsql -c 'select 1' -P tuples_only=on       # 等价 -t
 dmsql -c 'select ...' -P format=wrapped -P columns=80   # 超宽列折行至 80 列 (续行带 + 标记)
+dmsql -c 'select ...' -P expanded=auto                  # 表宽超终端时自动转扩展显示 (\x auto)
 ```
 
 优先级: `-P format=...` > `--csv` > `-A` > 默认 `aligned`.
@@ -209,7 +211,10 @@ dmsql -c 'select 1' -P border=2 -P linestyle=unicode   # Unicode box ┌─┬�
 dmsql -c '\copy users to users.csv'                       # 表 → CSV
 dmsql -c '\copy (select * from t where a=1) to t.tsv tsv' # 查询 → TSV
 dmsql -c '\copy users from users.csv csv header'          # CSV → 表 (首行为列名)
+dmsql -c "\copy t to t.txt csv null 'NULL' delimiter '|'" # NULL 占位 + 自定义分隔符
 ```
+
+选项: `csv`/`tsv`, `header`, `null '<串>'` (导出写它/导入遇它转 NULL), `delimiter '<字符>'` (覆盖默认 `,`/`\t`).
 
 ## 单事务 -1 (M4)
 

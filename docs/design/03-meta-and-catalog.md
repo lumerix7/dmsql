@@ -43,7 +43,8 @@ REPL-only (查询缓冲/会话, `repl/shell.ts`) :
 | `\watch [sec]`      | 每 sec 秒重跑上条查询 (Ctrl-C 停止)  |
 | `\i <file>`         | 执行脚本 (honor `ON_ERROR_STOP`)  |
 | `\e`                | 外部编辑器编辑后执行 |
-| `\copy ... to/from` | 导入导出 (query-engine + formats, M4)  |
+| `\password [user]`  | 改密 (隐藏输入两次 → `ALTER USER`; 不进历史/不上命令行)  |
+| `\copy ... to/from` | 导入导出; 选项 `csv`/`tsv`/`header`/`null '<s>'`/`delimiter '<c>'` (`meta/copy.ts`)  |
 
 启动脚本: `~/.dmsqlrc` (或 `$DMSQLRC`, 对齐 `.psqlrc`) -- 进入 REPL 前逐条执行其中的元命令/SQL.
 

@@ -267,6 +267,44 @@ function wrapCell(s: string, width: number): string[] {
   return out.length ? out : [''];
 }
 
+/**
+ * \x auto (对齐 psql) : 表的自然宽度超过目标宽度时转扩展显示, 否则用 base (aligned/wrapped) .
+ * 需要先物化以量宽; 量完用同一批数据走选中的渲染器.
+ */
+export async function renderAuto(
+  columns: ColumnMeta[],
+  rows: AsyncIterable<Row>,
+  opts: RenderOptions,
+  out: NodeJS.WritableStream,
+  base: 'aligned' | 'wrapped'
+): Promise<number> {
+  const colNames = columns.map((c) => c.name);
+  const data: Row[] = [];
+  for await (const r of rows) data.push(r);
+
+  const widths = colNames.map((name) => {
+    let w = opts.tuplesOnly ? 0 : displayWidth(name);
+    for (const r of data) {
+      const s = cellToString(r[name]);
+      w = Math.max(w, displayWidth(s === null ? opts.nullStr : s));
+    }
+    return w;
+  });
+  const b = opts.border;
+  const sepWidth = b === 0 ? 1 : 3;
+  const frame = b === 2 ? 4 : 0;
+  const total = widths.reduce((a, w) => a + w, 0) + (widths.length - 1) * sepWidth + frame;
+  const target = opts.columns && opts.columns > 0 ? opts.columns : process.stdout.columns || 80;
+
+  const gen = async function* (): AsyncGenerator<Row> {
+    for (const r of data) yield r;
+  };
+  if (total > target) return renderExpanded(columns, gen(), opts, out);
+  return base === 'wrapped'
+    ? renderWrapped(columns, gen(), opts, out)
+    : renderAligned(columns, gen(), opts, out);
+}
+
 /** 扩展显示 (每行记录纵向展开, 对齐 psql \x)  */
 export async function renderExpanded(
   columns: ColumnMeta[],

@@ -20,7 +20,7 @@
 - [x] pager (`$PAGER`, 默认 `less -FSRX`) , TTY 检测, EPIPE 容错
 - [x] `\x` 扩展显示 (`-P expanded=on` / `renderExpanded`) , `-P border=0|1|2`, `-P pager=on|off`
 - [x] sql-splitter 识别 PL/SQL 块 (匿名 BEGIN/DECLARE 与 CREATE PROCEDURE/FUNCTION/PACKAGE/TRIGGER/TYPE) , 块内 `;` 不终止, 独占行 `/` 终止 (对齐 DM disql)
-- [ ] 开关类 `\timing` / `\pset` / `\set` (随 REPL 状态, 移至 M3)
+- [x] 开关类 `\timing` / `\pset` / `\set` (随 REPL 状态, 已落在 M3, 见下)
 
 ## M3 -- REPL (当前)
 
@@ -56,3 +56,4 @@
 - [x] `\d <pat>` 多区块增强 + 通配 (对齐 psql) : 解析匹配的表/视图, 逐个输出 列 + Indexes + Primary key + Foreign-key + Check (空区块跳过, `src/meta/describe.ts`)
 - [x] 脚本流程控制: `\if`/`\elif`/`\else`/`\endif` 条件块 (两路通用, `src/core/cond.ts`) ; `\gexec` 把结果每格当 SQL 执行 (REPL-only, 同 `\g` 家族)
 - [x] `format=wrapped` (超宽列折行, 对齐 psql `\pset format wrapped`) : 收窄最宽列至目标宽度 (`\pset columns` / `-P columns` / 终端宽), 续行末尾 `+` 标记 (`render/table.ts` `renderWrapped`)
+- [x] 小功能打磨: Tab 补全 (`\pset` 键/值, `\x` 值, `\d*`/`\sv`/`\sf` 后补表名) ; `\x auto` (超宽自动转扩展) ; `\copy` 支持 `null`/`delimiter` ; `\password` (隐藏输入改密, 不进历史)

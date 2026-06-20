@@ -1,37 +1,40 @@
 /**
- * \copy —— 客户端导入/导出（对齐 psql \copy）
+ * \copy -- 客户端导入/导出 (对齐 psql \copy)
  *
  *   \copy <table>      to   <file> [csv|tsv] [header]
  *   \copy (<query>)    to   <file> [csv|tsv] [header]
  *   \copy <table>      from <file> [csv|tsv] [header]
  *
- * 与服务端 COPY 不同，文件读写发生在客户端。
+ * 与服务端 COPY 不同, 文件读写发生在客户端.
  */
 
 import fs from 'fs';
 import { Connection } from '../core/connection';
 import { runStatement } from '../core/query-engine';
-import { renderCsv, renderTsv } from '../render/formats';
-import type { RenderOptions } from '../core/types';
+import { cellToString } from '../render/value';
 
 export interface CopySpec {
   direction: 'to' | 'from';
-  /** 表名，或 (查询) */
+  /** 表名, 或 (查询) */
   source: string;
   file: string;
   format: 'csv' | 'tsv';
   header: boolean;
+  /** 字段分隔符, 覆盖默认 (csv ',' / tsv '\t') ; 对齐 psql \copy delimiter */
+  delimiter?: string;
+  /** NULL 占位串: 导出时 NULL 写它, 导入时遇它转 NULL; 对齐 psql \copy null */
+  nullStr?: string;
 }
 
 export function isCopyCommand(input: string): boolean {
   return /^\s*\\copy\b/i.test(input);
 }
 
-/** 解析 \copy 命令（纯函数，便于测试）。input 含前导 \copy。 */
+/** 解析 \copy 命令 (纯函数, 便于测试) . input 含前导 \copy.  */
 export function parseCopy(input: string): CopySpec {
   let s = input.trim().replace(/^\\copy\b/i, '').trim();
 
-  // source：(query) 或 单个标识符
+  // source: (query) 或 单个标识符
   let source: string;
   if (s.startsWith('(')) {
     const close = matchParen(s);
@@ -51,57 +54,91 @@ export function parseCopy(input: string): CopySpec {
   const direction = dirMatch[1].toLowerCase() as 'to' | 'from';
   s = dirMatch[2].trim();
 
-  // 文件（可加引号）
+  // 文件 (可加引号)
   const fileMatch = s.match(/^(?:"([^"]*)"|'([^']*)'|(\S+))\s*(.*)$/s);
   if (!fileMatch) throw new Error('\\copy: missing file path');
   const file = fileMatch[1] ?? fileMatch[2] ?? fileMatch[3];
   s = fileMatch[4].trim();
 
-  // 可选项：csv|tsv、header
+  // 可选项: csv|tsv, header, null '<s>', delimiter '<s>'
   let format: 'csv' | 'tsv' = 'csv';
   let header = false;
-  for (const tok of s.split(/\s+/).filter(Boolean)) {
-    const t = tok.toLowerCase();
-    if (t === 'csv') format = 'csv';
-    else if (t === 'tsv') format = 'tsv';
-    else if (t === 'header') header = true;
-    else throw new Error(`\\copy: unknown option "${tok}"`);
+  let delimiter: string | undefined;
+  let nullStr: string | undefined;
+  while (s.length) {
+    const wm = s.match(/^(\S+)\s*([\s\S]*)$/);
+    if (!wm) break;
+    const w = wm[1].toLowerCase();
+    s = wm[2];
+    if (w === 'csv') format = 'csv';
+    else if (w === 'tsv') format = 'tsv';
+    else if (w === 'header') header = true;
+    else if (w === 'null' || w === 'delimiter') {
+      const vm = s.match(/^(?:'([^']*)'|"([^"]*)"|(\S+))\s*([\s\S]*)$/);
+      if (!vm) throw new Error(`\\copy: "${w}" requires a value`);
+      const val = vm[1] ?? vm[2] ?? vm[3];
+      s = vm[4];
+      if (w === 'null') nullStr = val;
+      else delimiter = val;
+    } else throw new Error(`\\copy: unknown option "${wm[1]}"`);
   }
 
-  return { direction, source, file, format, header };
+  // 分隔符必须是单个字符 (对齐 psql; 否则 CSV 解析无法按它切分, 会产生迷惑错误)
+  if (delimiter !== undefined && [...delimiter].length !== 1) {
+    throw new Error('\\copy: delimiter must be a single character');
+  }
+
+  return { direction, source, file, format, header, delimiter, nullStr };
 }
 
-/** 执行 \copy，返回状态消息 */
-export async function runCopy(
-  conn: Connection,
-  spec: CopySpec,
-  render: RenderOptions,
-  autoCommit = true
-): Promise<string> {
-  return spec.direction === 'to'
-    ? copyTo(conn, spec, render)
-    : copyFrom(conn, spec, autoCommit);
+/** \copy 默认分隔符: csv ',' / tsv '\t'; spec.delimiter 覆盖 */
+function copyDelim(spec: CopySpec): string {
+  return spec.delimiter ?? (spec.format === 'tsv' ? '\t' : ',');
 }
 
-async function copyTo(conn: Connection, spec: CopySpec, render: RenderOptions): Promise<string> {
+/** 执行 \copy, 返回状态消息 */
+export async function runCopy(conn: Connection, spec: CopySpec, autoCommit = true): Promise<string> {
+  return spec.direction === 'to' ? copyTo(conn, spec) : copyFrom(conn, spec, autoCommit);
+}
+
+async function copyTo(conn: Connection, spec: CopySpec): Promise<string> {
   const sql = spec.source.startsWith('(')
     ? spec.source.slice(1, -1)
     : `SELECT * FROM ${spec.source}`;
   const result = await runStatement(conn, sql);
   if (result.kind !== 'query') throw new Error('\\copy ... to expects a query/table');
 
+  const delim = copyDelim(spec);
+  const nullStr = spec.nullStr ?? '';
+  const colNames = result.columns.map((c) => c.name);
+  // csv 用引号转义; tsv 把分隔符/换行替换为空格 (无引号)
+  const esc =
+    spec.format === 'tsv'
+      ? (s: string): string => s.split(delim).join(' ').replace(/[\r\n]/g, ' ')
+      : (s: string): string => csvEscape(s, delim);
+
   const out = fs.createWriteStream(spec.file);
-  const opts: RenderOptions = { ...render, format: spec.format, tuplesOnly: !spec.header };
-  const fn = spec.format === 'tsv' ? renderTsv : renderCsv;
-  const n = await fn(result.columns, result.rows, opts, out);
+  if (spec.header) out.write(colNames.map(esc).join(delim) + '\n');
+  let n = 0;
+  for await (const row of result.rows) {
+    const line = colNames
+      .map((name) => {
+        const s = cellToString(row[name]);
+        return s === null ? nullStr : esc(s);
+      })
+      .join(delim);
+    out.write(line + '\n');
+    n++;
+  }
   await new Promise<void>((resolve) => out.end(resolve));
   return `COPY ${n}`;
 }
 
 async function copyFrom(conn: Connection, spec: CopySpec, autoCommit: boolean): Promise<string> {
   if (spec.source.startsWith('(')) throw new Error('\\copy ... from requires a table, not a query');
+  const delim = copyDelim(spec);
   const text = fs.readFileSync(spec.file, 'utf8');
-  const rows = spec.format === 'tsv' ? parseTsv(text) : parseCsv(text);
+  const rows = spec.format === 'tsv' ? parseTsv(text, delim) : parseCsv(text, delim);
 
   let columns: string[] | undefined;
   let data = rows;
@@ -114,14 +151,17 @@ async function copyFrom(conn: Connection, spec: CopySpec, autoCommit: boolean): 
   let n = 0;
   for (const row of data) {
     if (row.length === 1 && row[0] === '') continue; // 跳过空行
-    const ph = row.map(() => '?').join(', ');
-    await runStatement(conn, `INSERT INTO ${spec.source}${colClause} VALUES (${ph})`, row, undefined, autoCommit);
+    // 指定 null 占位时, 匹配的单元格转 SQL NULL (绑定 null)
+    const binds: unknown[] =
+      spec.nullStr !== undefined ? row.map((v) => (v === spec.nullStr ? null : v)) : row;
+    const ph = binds.map(() => '?').join(', ');
+    await runStatement(conn, `INSERT INTO ${spec.source}${colClause} VALUES (${ph})`, binds, undefined, autoCommit);
     n++;
   }
   return `COPY ${n}`;
 }
 
-/** 匹配最外层括号，返回 ) 的下标；-1 表示不匹配 */
+/** 匹配最外层括号, 返回 ) 的下标; -1 表示不匹配 */
 function matchParen(s: string): number {
   let depth = 0;
   for (let i = 0; i < s.length; i++) {
@@ -134,8 +174,16 @@ function matchParen(s: string): number {
   return -1;
 }
 
-/** 极简 CSV 解析（RFC4180 子集：引号、""转义、逗号、CRLF），纯函数便于测试 */
-export function parseCsv(text: string): string[][] {
+/** CSV 字段转义: 含分隔符/引号/换行时加引号并把 " 转义为 "" */
+function csvEscape(field: string, delim: string): string {
+  if (field.includes(delim) || /["\n\r]/.test(field)) {
+    return `"${field.replace(/"/g, '""')}"`;
+  }
+  return field;
+}
+
+/** 极简 CSV 解析 (RFC4180 子集: 引号, ""转义, 分隔符, CRLF) , 纯函数便于测试. delim 默认 , */
+export function parseCsv(text: string, delim = ','): string[][] {
   const rows: string[][] = [];
   let field = '';
   let row: string[] = [];
@@ -149,7 +197,7 @@ export function parseCsv(text: string): string[][] {
       } else field += c;
     } else if (c === '"') {
       inQuotes = true;
-    } else if (c === ',') {
+    } else if (c === delim) {
       row.push(field); field = '';
     } else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
@@ -164,9 +212,9 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-export function parseTsv(text: string): string[][] {
+export function parseTsv(text: string, delim = '\t'): string[][] {
   return text
     .split(/\r?\n/)
     .filter((l, i, a) => l !== '' || i < a.length - 1)
-    .map((line) => line.split('\t'));
+    .map((line) => line.split(delim));
 }

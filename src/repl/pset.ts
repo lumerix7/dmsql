@@ -62,7 +62,13 @@ export function applyPset(
     }
     case 'expanded':
     case 'x': {
+      if ((val ?? '').toLowerCase() === 'auto') {
+        next.expanded = false;
+        next.expandedAuto = true;
+        return { render: next, message: 'expanded display: auto' };
+      }
       next.expanded = val === undefined ? !render.expanded : isOn(val);
+      next.expandedAuto = false; // 显式 on/off/toggle 清除 auto
       return { render: next, message: `expanded display: ${next.expanded ? 'on' : 'off'}` };
     }
     case 'tuples_only':

@@ -109,7 +109,7 @@ export async function run(opts: RunOptions): Promise<number> {
           // \copy 需要执行上下文 (连接 + 文件 IO) , 单独处理
           if (isCopyCommand(text)) {
             await ensureOpen();
-            const msg = await runCopy(conn, parseCopy(text), opts.render, autoCommit);
+            const msg = await runCopy(conn, parseCopy(text), autoCommit);
             if (!opts.quiet) process.stderr.write(chalk.gray(msg + '\n'));
             continue;
           }

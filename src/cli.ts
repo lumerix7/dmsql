@@ -269,7 +269,8 @@ Notes:
       color: Boolean(opts.color) && process.stdout.isTTY && !opts.output,
       border: resolveBorder(pset),
       lineStyle: resolveLineStyle(pset),
-      expanded: isOn(pset.expanded),
+      expanded: (pset.expanded ?? '').toLowerCase() === 'auto' ? false : isOn(pset.expanded),
+      expandedAuto: (pset.expanded ?? '').toLowerCase() === 'auto',
       ...(pset.columns !== undefined ? { columns: Math.max(0, parseInt(pset.columns, 10) || 0) } : {}),
     };
 

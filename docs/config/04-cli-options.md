@@ -89,7 +89,7 @@ schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位
 | `tuples_only` | `on\|off` (简写 `t`)                 | `off`     | 只输出数据行 |
 | `border`      | `0\|1\|2`                            | `1`       | 边框: 0 无 / 1 内分隔 / 2 外框 |
 | `linestyle`   | `ascii\|unicode`                     | `ascii`   | `unicode` 用 `─ │ ┼` 制表符 |
-| `expanded`    | `on\|off` (简写 `x`)                 | `off`     | 扩展显示: 每列一行 |
+| `expanded`    | `on\|off\|auto` (简写 `x`)           | `off`     | 扩展显示: 每列一行; `auto` 表宽超目标时才转扩展 (对齐 psql `\x auto`) |
 | `pager`       | `on\|off`                            | `on`      | 结果接入 `$PAGER` (默认 `less -FSRX`) ; `-P` (非交互) 与 REPL `\pset pager` 均支持 |
 
 > `-P` (非交互) 与 REPL `\pset` 现已支持全部 9 项 (含 `columns`/`pager`) . REPL 内分页: 结果先渲染到临时文件再交

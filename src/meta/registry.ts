@@ -114,6 +114,7 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'pset':
     case 'c':
     case 'connect':
+    case 'password':
     case 'g':
     case 'gx':
     case 'gexec':
@@ -166,6 +167,7 @@ function helpText(): string {
     '  \\x [on|off]       expanded display (one column per line)',
     '  \\pset key [val]   set print option (format|null|fieldsep|border|expanded|tuples_only|pager)',
     '  \\c <alias>        switch named connection',
+    '  \\password [user]  change a user password (hidden input, ALTER USER)',
     '  \\i <file>         run script file',
     '  \\e                edit in external editor then run',
     'Conditionals (scripts & REPL):',

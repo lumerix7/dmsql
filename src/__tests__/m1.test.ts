@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Writable } from 'stream';
 import { splitStatements, splitWithRemainder } from '../core/sql-splitter';
 import { mapError } from '../core/error-mapper';
-import { renderAligned, renderWrapped, renderUnaligned } from '../render/table';
+import { renderAligned, renderWrapped, renderAuto, renderUnaligned } from '../render/table';
 import { renderCsv, renderJson } from '../render/formats';
 import type { ColumnMeta, RenderOptions, Row } from '../core/types';
 
@@ -238,6 +238,23 @@ describe('render wrapped', () => {
     // 宽 4 → 每行 2 个全角字
     expect(text).toContain('中文+');
     expect(text).toContain('字符');
+  });
+});
+
+describe('render auto (\\x auto)', () => {
+  it('窄表 → 用 aligned (有表头行)', async () => {
+    const text = await capture((out) =>
+      renderAuto(cols, gen([{ ID: 1, NAME: 'a' }]), { ...baseOpts, columns: 200 }, out, 'aligned')
+    );
+    expect(text).toContain('ID | NAME'); // 对齐表头
+    expect(text).not.toContain('[ RECORD'); // 非扩展
+  });
+  it('超宽表 → 转扩展显示 (RECORD)', async () => {
+    const c: ColumnMeta[] = [{ name: 'V' }];
+    const text = await capture((out) =>
+      renderAuto(c, gen([{ V: 'x'.repeat(40) }]), { ...baseOpts, columns: 10 }, out, 'aligned')
+    );
+    expect(text).toContain('[ RECORD 1 ]'); // 转为扩展显示
   });
 });
 

@@ -14,7 +14,7 @@ export const SQL_KEYWORDS = [
 export const META_COMMANDS = [
   '\\l', '\\dn', '\\du', '\\dt', '\\dv', '\\di', '\\df', '\\ds', '\\d', '\\d+',
   '\\sf', '\\sv',
-  '\\conninfo', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\c', '\\i', '\\e',
+  '\\conninfo', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\c', '\\i', '\\e', '\\password',
   '\\g', '\\gx', '\\gexec', '\\p', '\\r', '\\o', '\\watch',
   '\\if', '\\elif', '\\else', '\\endif',
   '\\!', '\\cd', '\\echo', '\\qecho',
@@ -28,6 +28,24 @@ export interface CompletionSources {
   aliases: string[];
 }
 
+/** \pset 的 key 与各 key 的取值候选 (用于 Tab 补全) */
+const PSET_KEYS = [
+  'format', 'columns', 'null', 'fieldsep', 'tuples_only', 'border', 'linestyle', 'expanded', 'pager',
+];
+const PSET_VALUES: Record<string, string[]> = {
+  format: ['aligned', 'wrapped', 'unaligned', 'csv', 'tsv', 'json'],
+  linestyle: ['ascii', 'unicode'],
+  border: ['0', '1', '2'],
+  expanded: ['on', 'off', 'auto'],
+  tuples_only: ['on', 'off'],
+  pager: ['on', 'off'],
+};
+
+/** 接受 表/视图名 作参数的对象类元命令 (\d* 与 \sv/\sf) */
+function isObjectMeta(cmd: string): boolean {
+  return cmd.startsWith('\\d') || cmd === '\\sv' || cmd === '\\sf';
+}
+
 /** 纯函数: 给定输入行, 返回补全候选与被补全的 token */
 export function getCompletions(
   line: string,
@@ -38,13 +56,31 @@ export function getCompletions(
   // 元命令上下文
   if (trimmed.startsWith('\\')) {
     const parts = trimmed.split(/\s+/);
+    const cmd = parts[0];
+    const token = parts[parts.length - 1];
     // "\c <alias>": 补全连接别名
-    if (parts.length > 1 && (parts[0] === '\\c' || parts[0] === '\\connect')) {
-      const token = parts[parts.length - 1];
+    if (parts.length > 1 && (cmd === '\\c' || cmd === '\\connect')) {
       return { matches: filterPrefix(src.aliases, token), token };
     }
+    // "\pset <key> [val]": 补全 key, 再补全该 key 的取值
+    if (cmd === '\\pset' && parts.length === 2) {
+      return { matches: filterPrefix(PSET_KEYS, token), token };
+    }
+    if (cmd === '\\pset' && parts.length === 3) {
+      const vals = PSET_VALUES[parts[1].toLowerCase()] ?? [];
+      return { matches: filterPrefix(vals, token), token };
+    }
+    // "\x [on|off|auto]"
+    if (cmd === '\\x' && parts.length === 2) {
+      return { matches: filterPrefix(['on', 'off', 'auto'], token), token };
+    }
+    // 对象类元命令 (\d* / \sv / \sf): 补全表/视图名 (不含 schema. 前缀时按当前 schema 缓存)
+    if (parts.length > 1 && isObjectMeta(cmd) && !token.includes('.')) {
+      const up = token.toUpperCase();
+      return { matches: src.tables.filter((t) => t.toUpperCase().startsWith(up)), token };
+    }
     // 补全元命令本身
-    return { matches: filterPrefix(src.metaCommands, parts[0]), token: parts[0] };
+    return { matches: filterPrefix(src.metaCommands, cmd), token: cmd };
   }
 
   // SQL 上下文: 补全最后一个词 (关键字 + 表名)

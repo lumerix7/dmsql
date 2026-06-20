@@ -42,6 +42,18 @@ describe('parseCopy', () => {
   it('未知选项报错', () => {
     expect(() => parseCopy('\\copy t to x.csv bogus')).toThrow(/unknown option/);
   });
+  it('null + delimiter 选项', () => {
+    expect(parseCopy("\\copy t to x.csv csv header null 'NULL' delimiter '|'")).toMatchObject({
+      direction: 'to', source: 't', file: 'x.csv', format: 'csv', header: true,
+      nullStr: 'NULL', delimiter: '|',
+    });
+  });
+  it('null 缺值报错', () => {
+    expect(() => parseCopy('\\copy t from x.csv null')).toThrow(/requires a value/);
+  });
+  it('多字符 delimiter 报错', () => {
+    expect(() => parseCopy("\\copy t to x.csv delimiter '||'")).toThrow(/single character/);
+  });
   it('isCopyCommand 识别', () => {
     expect(isCopyCommand('  \\copy t to x')).toBe(true);
     expect(isCopyCommand('\\dt')).toBe(false);
@@ -60,6 +72,9 @@ describe('parseCsv / parseTsv', () => {
   });
   it('tsv 制表符', () => {
     expect(parseTsv('a\tb\n1\t2')).toEqual([['a', 'b'], ['1', '2']]);
+  });
+  it('自定义分隔符 |', () => {
+    expect(parseCsv('a|b\n1|2', '|')).toEqual([['a', 'b'], ['1', '2']]);
   });
 });
 

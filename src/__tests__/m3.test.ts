@@ -15,7 +15,7 @@ const baseRender: RenderOptions = {
   expanded: false,
 };
 
-describe('splitWithRemainder（REPL 多行）', () => {
+describe('splitWithRemainder (REPL 多行) ', () => {
   it('完整语句 + 残留续行', () => {
     const r = splitWithRemainder('select 1; select 2');
     expect(r.statements).toEqual(['select 1']);
@@ -57,6 +57,32 @@ describe('getCompletions', () => {
     const { matches } = getCompletions('\\c pr', src);
     expect(matches).toEqual(['prod']);
   });
+  it('\\pset 补全 key', () => {
+    const { matches, token } = getCompletions('\\pset for', src);
+    expect(token).toBe('for');
+    expect(matches).toEqual(['format']);
+  });
+  it('\\pset format 补全取值', () => {
+    const { matches } = getCompletions('\\pset format wr', src);
+    expect(matches).toEqual(['wrapped']);
+  });
+  it('\\pset linestyle 补全取值', () => {
+    const { matches } = getCompletions('\\pset linestyle uni', src);
+    expect(matches).toEqual(['unicode']);
+  });
+  it('\\x 补全 on|off|auto', () => {
+    const { matches } = getCompletions('\\x a', src);
+    expect(matches).toEqual(['auto']);
+  });
+  it('\\d 后补全表名', () => {
+    const { matches, token } = getCompletions('\\d us', src);
+    expect(token).toBe('us');
+    expect(matches).toContain('USERS');
+  });
+  it('\\sv 后补全表/视图名', () => {
+    const { matches } = getCompletions('\\sv ord', src);
+    expect(matches).toContain('ORDERS');
+  });
 });
 
 describe('applyPset', () => {
@@ -75,5 +101,19 @@ describe('applyPset', () => {
   });
   it('null 串', () => {
     expect(applyPset(baseRender, 'null', 'NULL').render.nullStr).toBe('NULL');
+  });
+  it('expanded auto: 置 expandedAuto, 清 expanded', () => {
+    const r = applyPset({ ...baseRender, expanded: true }, 'x', 'auto').render;
+    expect(r.expandedAuto).toBe(true);
+    expect(r.expanded).toBe(false);
+  });
+  it('expanded on/off 清除 auto', () => {
+    const r = applyPset({ ...baseRender, expandedAuto: true }, 'x', 'on').render;
+    expect(r.expanded).toBe(true);
+    expect(r.expandedAuto).toBe(false);
+  });
+  it('columns 校验', () => {
+    expect(applyPset(baseRender, 'columns', '80').render.columns).toBe(80);
+    expect(() => applyPset(baseRender, 'columns', '-1')).toThrow();
   });
 });
