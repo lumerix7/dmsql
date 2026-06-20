@@ -14,6 +14,8 @@ import { promptPassword } from './util/prompt';
 import { lookupDmpass } from './util/dmpass';
 import type { OutputFormat, RenderOptions } from './core/types';
 
+const VERSION = '0.1.0';
+
 function parsePort(value: string): number {
   const n = parseInt(value, 10);
   if (Number.isNaN(n) || n < 1 || n > 65535) {
@@ -40,7 +42,7 @@ program
   .name('dmsql')
   .description(chalk.cyan('DM (Dameng) database CLI (psql-style)'))
   .usage('[options] [DBNAME [USERNAME]]')
-  .version('0.1.0', '-V, --version', 'show version')
+  .version(VERSION, '-V, --version', 'show version')
   // 位置参数 (对齐 psql [DBNAME [USERNAME]]) : -d/-U flag 优先于位置参数
   .argument('[dbname]', 'database name (shorthand for -d)')
   .argument('[username]', 'user name (shorthand for -U)')
@@ -193,6 +195,7 @@ program
           params,
           render: { ...render, color: Boolean(opts.color) && process.stdout.isTTY },
           label: opts.service || params.user,
+          clientVersion: VERSION,
         });
         process.exit(code);
       }

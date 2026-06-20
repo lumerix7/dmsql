@@ -2,7 +2,7 @@
  * 交互式 REPL (psql 风格)
  *
  * - 多行累积: SQL 以 ; 结束, 未结束显示续行提示符
- * - 元命令: \d* 走字典查询；\timing \x \pset \set \c \i \e 为有状态/交互命令
+ * - 元命令: \d* 走字典查询; \timing \x \pset \set \c \i \e 为有状态/交互命令
  * - Tab 补全: 关键字 + 表名缓存 + 元命令 + 连接别名
  * - 历史: ~/.dm_history
  */
@@ -34,12 +34,22 @@ import type { ConnectionParams, RenderOptions } from '../core/types';
 
 const HISTORY_FILE = path.join(os.homedir(), '.dm_history');
 
+/** psql 风格的 help 总览 (详细元命令列表见 \?)  */
+const HELP_INTRO = [
+  'You are using dmsql, the command-line interface to DM (Dameng).',
+  'Type:  \\? for help with meta-commands',
+  '       terminate with semicolon to execute query',
+  '       \\q to quit',
+].join('\n');
+
 export interface ReplDeps {
   config: ConfigManager;
   params: ConnectionParams;
   render: RenderOptions;
   /** 当前连接标签 (命名连接别名或用户名) , 用于提示符 */
   label: string;
+  /** 客户端版本号 (REPL 首行, 对齐 psql 版本行) */
+  clientVersion: string;
 }
 
 export async function runRepl(deps: ReplDeps): Promise<number> {
@@ -47,6 +57,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let label = deps.label;
   let render = deps.render;
   let timing = false;
+  // 提示符角色字符: 超管 (SYSDBA) 用 '#', 普通用户用 '>' (对齐 psql)
+  let promptChar: '>' | '#' = isSuperuser(params.user) ? '#' : '>';
 
   // psql 风格变量 (\set / :var) : 随 REPL 会话存在, 预种自动变量, \c 切换后重种
   const vars = new VarStore(params);
@@ -91,6 +103,26 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     aliases: aliasList,
   });
 
+  // 进入 REPL 前先建连 (对齐 psql: 连不上直接报错退出) , 并取服务器版本用于首行
+  let serverVersion = '';
+  try {
+    await ensureOpen();
+    try {
+      const vr = await runStatement(conn, 'SELECT BANNER FROM V$VERSION');
+      if (vr.kind === 'query') {
+        for await (const row of vr.rows) {
+          serverVersion = String(row['BANNER'] ?? '').trim();
+          break;
+        }
+      }
+    } catch {
+      // 取版本失败不阻断 REPL
+    }
+  } catch (error) {
+    printError(error);
+    return 1;
+  }
+
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
@@ -99,10 +131,10 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   });
   loadHistory(rl);
 
-  printWelcome(label);
+  printWelcome(deps.clientVersion, serverVersion);
 
   let buffer = '';
-  const setPrompt = () => rl.setPrompt(promptFor(label, buffer.length > 0));
+  const setPrompt = () => rl.setPrompt(promptFor(label, buffer.length > 0, promptChar));
 
   setPrompt();
   rl.prompt();
@@ -132,6 +164,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     });
 
     async function handleLine(line: string): Promise<void> {
+      // psql 风格: help (可带参数, 忽略) → 显示总览帮助 (详细元命令见 \?)
+      const helpCmd = line.trim().toLowerCase();
+      if (buffer.length === 0 && (helpCmd === 'help' || helpCmd.startsWith('help '))) {
+        process.stdout.write(chalk.gray(HELP_INTRO + '\n'));
+        return;
+      }
       // 空 buffer 下的元命令 (整行)
       if (buffer.length === 0 && line.trimStart().startsWith('\\')) {
         const stop = await handleMeta(line.trim());
@@ -242,6 +280,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       params = next;
       vars.reseedAuto(params);
       label = alias;
+      promptChar = isSuperuser(params.user) ? '#' : '>';
       await refreshTableCache();
       process.stdout.write(chalk.green(`switched to service "${alias}"\n`));
     }
@@ -275,22 +314,28 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         if (sql.trim()) await execSql(sql);
       }
     }
-
-    function printError(error: unknown): void {
-      if (error instanceof CliError) {
-        const code = error.errCode !== undefined ? `[${error.errCode}] ` : '';
-        process.stdout.write(chalk.red(`error: ${code}${error.message}\n`));
-        if (error.hint) process.stdout.write(chalk.yellow(`hint: ${error.hint}\n`));
-      } else {
-        const msg = error instanceof Error ? error.message : String(error);
-        process.stdout.write(chalk.red(`error: ${msg}\n`));
-      }
-    }
   });
 }
 
-function promptFor(label: string, continuation: boolean): string {
-  return continuation ? `${label}-> ` : `${label}=> `;
+/** DM 的超管即 SYSDBA (对齐 psql: 超管提示符用 '#', 普通用户用 '>')  */
+function isSuperuser(user: string): boolean {
+  return user.toUpperCase() === 'SYSDBA';
+}
+
+function promptFor(label: string, continuation: boolean, char: '>' | '#'): string {
+  return `${label}${continuation ? '-' : '='}${char} `;
+}
+
+/** 错误输出 (REPL 内与建连失败共用)  */
+function printError(error: unknown): void {
+  if (error instanceof CliError) {
+    const code = error.errCode !== undefined ? `[${error.errCode}] ` : '';
+    process.stdout.write(chalk.red(`error: ${code}${error.message}\n`));
+    if (error.hint) process.stdout.write(chalk.yellow(`hint: ${error.hint}\n`));
+  } else {
+    const msg = error instanceof Error ? error.message : String(error);
+    process.stdout.write(chalk.red(`error: ${msg}\n`));
+  }
 }
 
 function conninfoText(p: ConnectionParams, label: string): string {
@@ -298,10 +343,12 @@ function conninfoText(p: ConnectionParams, label: string): string {
   return `service "${label}": ${p.user}@${p.host}:${p.port}${db}`;
 }
 
-function printWelcome(label: string): void {
+/** 对齐 psql: 首行客户端+服务器版本, 次行帮助提示 */
+function printWelcome(clientVersion: string, serverVersion: string): void {
+  const server = serverVersion ? `, server ${serverVersion}` : '';
   process.stdout.write(
-    chalk.cyan('dmsql interactive terminal (psql-style)\n') +
-      chalk.gray(`Ready: ${label}. End SQL with ; — \\? for meta-commands, \\q to quit.\n`)
+    chalk.cyan(`dmsql (${clientVersion}${server})\n`) +
+      chalk.gray('Type "help" for help.\n')
   );
 }
 
