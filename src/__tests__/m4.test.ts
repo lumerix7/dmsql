@@ -9,8 +9,8 @@ import { ConfigManager } from '../config/config-manager';
 import { passwordPrompt } from '../util/prompt';
 import type { ConnectionParams } from '../core/types';
 
-describe('extractItems 多来源边界（多个 -c）', () => {
-  it('相邻来源不被拼接，各自成独立语句', () => {
+describe('extractItems 多来源边界 (多个 -c) ', () => {
+  it('相邻来源不被拼接, 各自成独立语句', () => {
     const items = extractItems(['select 1', 'select 2']);
     expect(items).toEqual([
       { kind: 'sql', text: 'select 1' },
@@ -24,7 +24,7 @@ describe('extractItems 多来源边界（多个 -c）', () => {
 });
 
 describe('parseCopy', () => {
-  it('表 to 文件，默认 csv', () => {
+  it('表 to 文件, 默认 csv', () => {
     expect(parseCopy('\\copy users to out.csv')).toEqual({
       direction: 'to', source: 'users', file: 'out.csv', format: 'csv', header: false,
     });
@@ -64,25 +64,25 @@ describe('parseCsv / parseTsv', () => {
 });
 
 describe('.dmpass', () => {
-  const p: ConnectionParams = { host: '127.0.0.1', port: 5236, user: 'SYSDBA', schema: 'test' };
+  const p: ConnectionParams = { host: '127.0.0.1', port: 5236, user: 'SYSDBA' };
   it('精确匹配返回密码', () => {
-    expect(matchDmpass('127.0.0.1:5236:test:SYSDBA:secret', p)).toBe('secret');
+    expect(matchDmpass('127.0.0.1:5236:SYSDBA:secret', p)).toBe('secret');
   });
   it('通配 * 匹配', () => {
-    expect(matchDmpass('*:*:*:SYSDBA:pw', p)).toBe('pw');
+    expect(matchDmpass('*:*:SYSDBA:pw', p)).toBe('pw');
   });
   it('不匹配返回 undefined', () => {
-    expect(matchDmpass('otherhost:5236:test:SYSDBA:pw', p)).toBeUndefined();
+    expect(matchDmpass('otherhost:5236:SYSDBA:pw', p)).toBeUndefined();
   });
   it('注释与空行忽略', () => {
-    expect(matchDmpass('# comment\n\n*:*:*:SYSDBA:pw', p)).toBe('pw');
+    expect(matchDmpass('# comment\n\n*:*:SYSDBA:pw', p)).toBe('pw');
   });
   it('转义冒号', () => {
     expect(parseDmpassLine('a\\:b:5236:test:user:pw')).toEqual(['a:b', '5236', 'test', 'user', 'pw']);
   });
 });
 
-describe('ConfigManager 全局配置加载（无项目级查找，仅全局）', () => {
+describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', () => {
   let tmp: string;
   let savedXdg: string | undefined;
 
@@ -152,8 +152,8 @@ describe('ConfigManager 全局配置加载（无项目级查找，仅全局）',
   });
 });
 
-describe('passwordPrompt（对齐 psql）', () => {
-  it('带用户名：Password for user <user>: ', () => {
+describe('passwordPrompt (对齐 psql) ', () => {
+  it('带用户名: Password for user <user>: ', () => {
     expect(passwordPrompt('SYSDBA')).toBe('Password for user SYSDBA: ');
   });
   it('无用户名退回 Password: ', () => {

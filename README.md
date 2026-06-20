@@ -62,7 +62,7 @@ dmsql -c "select * from v\$version"     # 或: 转义 $
 
 **密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
 
-`~/.dmpass` (对齐 psql `.pgpass`) : 每行 `host:port:schema:user:password` (第三段对齐 `.pgpass` 的 database 位, 在 DM 即 schema), 字段可用 `*`
+`~/.dmpass` (仿 psql `.pgpass`, 按 DM 去掉 database 段) : 每行 `host:port:user:password` (DM 无独立 database, 密码按用户认证、与 schema 无关), 字段可用 `*`
 通配, `\:` `\\` 转义, `#` 注释. 文件须 `chmod 600` (否则被忽略) . 可用 `DMPASSFILE` 改路径.
 
 配置文件: 仅全局 `~/.config/dmsql/config.{yaml,yml,json}` (**优先 YAML**, `install.sh` 默认生成
@@ -186,7 +186,7 @@ local=> \unset q
 | `:'name'` | 包成 SQL 字符串字面量 (内嵌 `'` 双写转义)  |
 | `:"name"` | 包成 SQL 标识符 (内嵌 `"` 双写转义)        |
 
-自动变量 (连接即种、`\c` 切换后重种) : `USER` `HOST` `PORT` `SCHEMA`.
+自动变量 (连接即种、`\c` 切换后重种) : `USER` `HOST` `PORT` `SCHEMA` (`DBNAME` 为 `SCHEMA` 的兼容别名, 值相同, 便于 psql 脚本移植).
 
 插值在语句切分**之后**进行 (按 `;` 拆好再替换) , 因此变量值里的 `;` 不会改写语句边界;
 替换是 lexer-aware 的, 跳过单/双引号串与注释 (串/注释内的 `:x` 不替换) .

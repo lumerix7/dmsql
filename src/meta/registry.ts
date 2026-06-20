@@ -1,8 +1,8 @@
 /**
- * 元命令注册与分派（psql 反斜杠命令）
+ * 元命令注册与分派 (psql 反斜杠命令)
  *
- * M2：非交互模式（-c/-f）下支持字典查询类与 \conninfo / \? / \q。
- * 开关类（\timing \x \pset \c）为 REPL（M3）持久状态；\set / \unset 见 core/vars.ts（两路通用）。
+ * M2: 非交互模式 (-c/-f) 下支持字典查询类与 \conninfo / \? / \q.
+ * 开关类 (\timing \x \pset \c) 为 REPL (M3) 持久状态；\set / \unset 见 core/vars.ts (两路通用) .
  */
 
 import type { ConnectionParams } from '../core/types';
@@ -22,7 +22,7 @@ export interface MetaContext {
   params: ConnectionParams;
 }
 
-/** 元命令结果：跑一条查询并渲染 / 直接输出文本 / 停止执行 */
+/** 元命令结果: 跑一条查询并渲染 / 直接输出文本 / 停止执行 */
 export type MetaResult =
   | { type: 'query'; sql: string }
   | { type: 'text'; text: string }
@@ -33,14 +33,14 @@ export function isMetaCommand(line: string): boolean {
   return line.trimStart().startsWith('\\');
 }
 
-/** 解析并分派一条元命令（含前导 \）。未知命令抛错。 */
+/** 解析并分派一条元命令 (含前导 \) . 未知命令抛错.  */
 export function runMeta(input: string, ctx: MetaContext): MetaResult {
   const body = input.trim().replace(/^\\/, '');
   const parts = body.split(/\s+/);
   let cmd = parts[0] ?? '';
   const arg = parts.slice(1).join(' ').trim() || undefined;
 
-  // 处理 + 详细标记，如 \d+ \dt+
+  // 处理 + 详细标记, 如 \d+ \dt+
   let verbose = false;
   if (cmd.endsWith('+')) {
     verbose = true;
@@ -67,7 +67,7 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
       return { type: 'query', sql: listFunctions(parsePattern(arg, owner)) };
     case 'd': {
       if (!arg) {
-        // \d 无参：列出表
+        // \d 无参: 列出表
         return { type: 'query', sql: listTables(parsePattern(undefined, owner)) };
       }
       const p = parsePattern(arg, owner);
@@ -81,7 +81,7 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'q':
     case 'quit':
       return { type: 'quit' };
-    // 开关类：REPL（M3）才有持久状态（\set/\unset 在 runner/shell 提前拦截，不经过此处）
+    // 开关类: REPL (M3) 才有持久状态 (\set/\unset 在 runner/shell 提前拦截, 不经过此处)
     case 'x':
     case 'timing':
     case 'pset':
@@ -126,7 +126,7 @@ function helpText(): string {
     '  :name             substitute variable verbatim (unquoted)',
     "  :'name'           substitute as SQL string literal",
     '  :"name"           substitute as SQL identifier',
-    '  auto vars         USER HOST PORT SCHEMA',
+    '  auto vars         USER HOST PORT SCHEMA (DBNAME = SCHEMA alias)',
     '  pat supports schema.name and wildcards * ? (filters by current schema; identifiers matched uppercase)',
   ].join('\n');
 }

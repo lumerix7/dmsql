@@ -1,10 +1,11 @@
 /**
- * ~/.dmpass 密码文件（对齐 psql 的 .pgpass）
+ * ~/.dmpass 密码文件 (仿 psql 的 .pgpass, 按 DM 调整字段)
  *
- * 格式：每行 host:port:schema:user:password，字段支持 *（通配），
- * 反斜杠转义 \: 与 \\，# 开头为注释。可用 DMPASSFILE 覆盖路径。
- * 第三段对齐 psql .pgpass 的 database 位，但 DM 无独立 database，此处即 schema。
- * 出于安全，若文件对 group/other 可访问则忽略（与 psql 一致）。
+ * 格式: 每行 host:port:user:password, 字段支持 * (通配) ,
+ * 反斜杠转义 \: 与 \\, # 开头为注释. 可用 DMPASSFILE 覆盖路径.
+ * 比 psql .pgpass 少一段: psql 是 host:port:database:user:password, 而 DM 无独立
+ * database, 且密码按用户认证、与 schema 无关, 故去掉 database/schema 段.
+ * 出于安全, 若文件对 group/other 可访问则忽略 (与 psql 一致) .
  */
 
 import fs from 'fs';
@@ -42,18 +43,17 @@ export function lookupDmpass(params: ConnectionParams): DmpassResult {
   return { password: matchDmpass(content, params) };
 }
 
-/** 在 .dmpass 内容中查找匹配项的密码（纯函数，便于测试） */
+/** 在 .dmpass 内容中查找匹配项的密码 (纯函数, 便于测试)  */
 export function matchDmpass(content: string, params: ConnectionParams): string | undefined {
   for (const raw of content.split('\n')) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
     const f = parseDmpassLine(line);
-    if (f.length < 5) continue;
-    const [h, p, d, u, pw] = f;
+    if (f.length < 4) continue;
+    const [h, p, u, pw] = f;
     if (
       matchField(h, params.host) &&
       matchField(p, String(params.port)) &&
-      matchField(d, params.schema) &&
       matchField(u, params.user)
     ) {
       return pw;
@@ -68,7 +68,7 @@ function matchField(pattern: string, value: string | undefined): boolean {
   return pattern === value;
 }
 
-/** 按 : 分割，处理 \: 与 \\ 转义 */
+/** 按 : 分割, 处理 \: 与 \\ 转义 */
 export function parseDmpassLine(line: string): string[] {
   const fields: string[] = [];
   let cur = '';

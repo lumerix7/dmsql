@@ -8,7 +8,7 @@ import {
 } from '../core/vars';
 import type { ConnectionParams, RenderOptions } from '../core/types';
 
-// --- runner 级集成测试专用：mock 掉建连与执行，断言“不建连 / 不送 DB / 插值后的 SQL” ---
+// --- runner 级集成测试专用: mock 掉建连与执行, 断言“不建连 / 不送 DB / 插值后的 SQL” ---
 const { openMock, closeMock, runStatementMock } = vi.hoisted(() => ({
   openMock: vi.fn(),
   closeMock: vi.fn(),
@@ -16,7 +16,7 @@ const { openMock, closeMock, runStatementMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('../core/connection', () => ({
-  // 用 class 而非箭头函数：runner 以 `new Connection(params)` 调用
+  // 用 class 而非箭头函数: runner 以 `new Connection(params)` 调用
   Connection: class {
     open = openMock;
     close = closeMock;
@@ -37,17 +37,19 @@ const params = (over: Partial<ConnectionParams> = {}): ConnectionParams => ({
 });
 
 describe('VarStore', () => {
-  it('reseedAuto 把连接参数映射到自动变量（PORT 为字符串）', () => {
+  it('reseedAuto 把连接参数映射到自动变量 (PORT 为字符串) ', () => {
     const v = new VarStore(params({ schema: 'APP' }));
     expect(v.get('USER')).toBe('SYSDBA');
     expect(v.get('HOST')).toBe('127.0.0.1');
     expect(v.get('PORT')).toBe('5236'); // 字符串
     expect(v.get('SCHEMA')).toBe('APP');
+    expect(v.get('DBNAME')).toBe('APP'); // 兼容别名: 恒等于 SCHEMA
   });
 
-  it('schema 缺省时空串', () => {
+  it('schema 缺省时 SCHEMA/DBNAME 均空串', () => {
     const v = new VarStore(params());
     expect(v.get('SCHEMA')).toBe('');
+    expect(v.get('DBNAME')).toBe('');
   });
 
   it('set/get/has/delete', () => {
@@ -90,7 +92,7 @@ describe('interpolate — :name 原样形式', () => {
     expect(interpolate('select :a, :b', v)).toBe('select A, B');
   });
 
-  it('值含分号仍为单串（不参与切分，由调用方在切分后插值）', () => {
+  it('值含分号仍为单串 (不参与切分, 由调用方在切分后插值) ', () => {
     const v = new VarStore();
     v.set('q', 'a;b');
     expect(interpolate('select :q', v)).toBe('select a;b');
@@ -107,12 +109,12 @@ describe('interpolate — :name 原样形式', () => {
     expect(interpolate('select :missing from t', v)).toBe('select :missing from t');
   });
 
-  it('冒号后跟数字不当变量（DM 绑定占位符语义透传）', () => {
+  it('冒号后跟数字不当变量 (DM 绑定占位符语义透传) ', () => {
     const v = new VarStore();
     expect(interpolate('select :1 from t', v)).toBe('select :1 from t');
   });
 
-  it(':: 类型转换语法保留（无同名变量时）', () => {
+  it(':: 类型转换语法保留 (无同名变量时) ', () => {
     const v = new VarStore();
     expect(interpolate('select 1 ::int', v)).toBe('select 1 ::int');
   });
@@ -196,7 +198,7 @@ describe('interpolate — lexer-aware 上下文跳过', () => {
 });
 
 describe('applySetCommand — \\set', () => {
-  it('无参列举所有变量（已排序）', () => {
+  it('无参列举所有变量 (已排序) ', () => {
     const v = new VarStore();
     v.set('a', '1');
     v.set('b', '2');
@@ -243,7 +245,7 @@ describe('applySetCommand — \\set', () => {
     expect(() => applySetCommand('\\set 1bad x', v)).toThrow(/invalid variable name/);
   });
 
-  it('命令名恰好为 set 时仍能正确解析值（set 作为变量名）', () => {
+  it('命令名恰好为 set 时仍能正确解析值 (set 作为变量名) ', () => {
     const v = new VarStore();
     applySetCommand('\\set set x', v);
     expect(v.get('set')).toBe('x');
@@ -278,7 +280,7 @@ describe('isSetCommand', () => {
   });
 });
 
-describe('runner 级集成（\\set / :var 端到端，mock 掉建连与执行）', () => {
+describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', () => {
   const baseRender: RenderOptions = {
     format: 'aligned',
     tuplesOnly: false,
@@ -298,7 +300,7 @@ describe('runner 级集成（\\set / :var 端到端，mock 掉建连与执行）
     runStatementMock.mockResolvedValue({ kind: 'exec', rowsAffected: 0 });
   });
 
-  it('变量值含 ; 不破坏语句切分：runStatement 恰好一次，收到引号包裹的完整值', async () => {
+  it('变量值含 ; 不破坏语句切分: runStatement 恰好一次, 收到引号包裹的完整值', async () => {
     const code = await run({
       params: baseParams,
       sources: ['\\set q a;b', "select :'q' from dual;"],
@@ -314,7 +316,7 @@ describe('runner 级集成（\\set / :var 端到端，mock 掉建连与执行）
     expect(runStatementMock.mock.calls[0][1]).toBe("select 'a;b' from dual");
   });
 
-  it('-f 风格多行源：\\set 之后的 SQL 能取到变量', async () => {
+  it('-f 风格多行源: \\set 之后的 SQL 能取到变量', async () => {
     await run({
       params: baseParams,
       sources: ['\\set x 1\nselect :x from dual;'],
@@ -328,7 +330,7 @@ describe('runner 级集成（\\set / :var 端到端，mock 掉建连与执行）
     expect(sqls).toContain('select 1 from dual');
   });
 
-  it('只有 \\set / \\unset：不建连、不送 DB', async () => {
+  it('只有 \\set / \\unset: 不建连、不送 DB', async () => {
     const code = await run({
       params: baseParams,
       sources: ['\\set q 1', '\\unset q'],

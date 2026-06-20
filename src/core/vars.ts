@@ -1,27 +1,31 @@
 /**
- * psql 风格变量系统（\set / \unset + :var 插值）
+ * psql 风格变量系统 (\set / \unset + :var 插值)
  *
- * - VarStore: 可变变量存储, 跨语句累积; runner（非交互）与 repl（REPL）各持一份
+ * - VarStore: 可变变量存储, 跨语句累积; runner (非交互) 与 repl (REPL) 各持一份
  * - interpolate: lexer-aware 文本插值, 支持 :name / :'name' / :"name"
  * - applySetCommand: 解析并执行 \set / \unset, 就地改 vars
  *
- * 插值的上下文跳过（单/双引号、-- 行注释、C 风格块注释）必须与
+ * 插值的上下文跳过 (单/双引号、-- 行注释、C 风格块注释) 必须与
  * core/sql-splitter.ts 的 splitWithRemainder 保持一致 —— 改一处须同步另一处.
- * DM 不使用 dollar-quoting, 故与 splitter 保持同等范围（不处理 $$...$$ / q'[...]'）.
+ * DM 不使用 dollar-quoting, 故与 splitter 保持同等范围 (不处理 $$...$$ / q'[...]') .
  *
- * ⚠️ DM（Oracle 系）也用 :name / :1 作为绑定参数占位符, 与 psql :name 变量语法冲突.
- * 本工具当前未启用绑定参数（runStatement 恒以空 binds 调用）, 且未定义的 :name 会原样
+ * ⚠️ DM (Oracle 系) 也用 :name / :1 作为绑定参数占位符, 与 psql :name 变量语法冲突.
+ * 本工具当前未启用绑定参数 (runStatement 恒以空 binds 调用) , 且未定义的 :name 会原样
  * 透传给 DM; 仅当存在同名 psql 变量时变量才生效. 使用时请让变量名与绑定名错开.
- * 无歧义形式: :'name'（字符串字面量）、:"name"（标识符）.
+ * 无歧义形式: :'name' (字符串字面量) 、:"name" (标识符) .
  */
 
 import type { ConnectionParams } from './types';
 
-/** 合法变量名: 字母/下划线开头, 后跟字母/数字/下划线（对齐 psql） */
+/** 合法变量名: 字母/下划线开头, 后跟字母/数字/下划线 (对齐 psql)  */
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** 自动变量名（由连接参数重种） */
-const AUTO_VARS = ['USER', 'HOST', 'PORT', 'SCHEMA'] as const;
+/**
+ * 自动变量名 (由连接参数重种) 。
+ * DBNAME 是 SCHEMA 的兼容别名 (DM 无独立 database) : 值恒等于 SCHEMA,
+ * 仅为让 psql 脚本里的 :DBNAME 仍有自动值 (与 -d/--database、DMDATABASE 兼容策略一致) 。
+ */
+const AUTO_VARS = ['USER', 'HOST', 'PORT', 'DBNAME', 'SCHEMA'] as const;
 
 /** 可变变量存储; runner 单次 run / repl 单次会话各持有一个 */
 export class VarStore {
@@ -47,29 +51,30 @@ export class VarStore {
     return this.vars.delete(name);
   }
 
-  /** 已按名排序的所有变量（供 \set 无参列举） */
+  /** 已按名排序的所有变量 (供 \set 无参列举)  */
   entries(): Array<[string, string]> {
     return [...this.vars.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   }
 
-  /** 用连接参数重种自动变量; 初始化与 \c 切换后调用（覆盖同名用户变量） */
+  /** 用连接参数重种自动变量; 初始化与 \c 切换后调用 (覆盖同名用户变量)  */
   reseedAuto(p: ConnectionParams): void {
     this.vars.set('USER', p.user);
     this.vars.set('HOST', p.host);
     this.vars.set('PORT', String(p.port));
     this.vars.set('SCHEMA', p.schema ?? '');
+    this.vars.set('DBNAME', p.schema ?? ''); // 兼容别名: 恒等于 SCHEMA
   }
 }
 
 /**
- * lexer-aware 插值. 逐字符扫描, 跳过单/双引号串与注释（与 splitter 同步）,
+ * lexer-aware 插值. 逐字符扫描, 跳过单/双引号串与注释 (与 splitter 同步) ,
  * 仅在“普通”上下文识别 :name / :'name' / :"name".
- * - 未定义变量: 三种形式均原样保留（psql 行为, 不静默误替换）.
- * - :name 原样文本插入; :'name' 包成 SQL 字符串字面量（内嵌 ' 双写）;
- *   :"name" 包成 SQL 标识符（内嵌 " 双写）.
+ * - 未定义变量: 三种形式均原样保留 (psql 行为, 不静默误替换) .
+ * - :name 原样文本插入; :'name' 包成 SQL 字符串字面量 (内嵌 ' 双写) ;
+ *   :"name" 包成 SQL 标识符 (内嵌 " 双写) .
  */
 export function interpolate(sql: string, vars: VarStore): string {
-  // 快路径: 语句无冒号则不可能含变量引用, 原样返回（绝大多数语句走此分支）
+  // 快路径: 语句无冒号则不可能含变量引用, 原样返回 (绝大多数语句走此分支)
   if (!sql.includes(':')) return sql;
 
   let out = '';
@@ -156,7 +161,7 @@ export function interpolate(sql: string, vars: VarStore): string {
         i = replaced.next;
         continue;
       }
-      // 不是变量（冒号后跟数字/符号/行尾）: 原样输出 ':'
+      // 不是变量 (冒号后跟数字/符号/行尾) : 原样输出 ':'
       out += ch;
       i++;
       continue;
@@ -171,8 +176,8 @@ export function interpolate(sql: string, vars: VarStore): string {
 
 /**
  * 在 sql[pos] == ':' 处尝试识别变量引用.
- * 返回 { text: 替换文本, next: 消费到的下标 } 或 undefined（非变量）.
- * 未定义变量时 text 为原样 token（含 : / ' / " 与名字）, next 越过整个 token.
+ * 返回 { text: 替换文本, next: 消费到的下标 } 或 undefined (非变量) .
+ * 未定义变量时 text 为原样 token (含 : / ' / " 与名字) , next 越过整个 token.
  */
 function tryVariable(
   sql: string,
@@ -222,12 +227,12 @@ function tryVariable(
   return undefined; // ':' 后跟数字/空格/符号/行尾 —— 非变量
 }
 
-/** 行首是否为 \set / \unset（meta-command 文本, 含前导 \） */
+/** 行首是否为 \set / \unset (meta-command 文本, 含前导 \)  */
 export function isSetCommand(line: string): boolean {
   return /^\s*\\(un)?set\b/.test(line);
 }
 
-/** 把 raw 值两端的一层成对引号剥掉（不处理内部转义） */
+/** 把 raw 值两端的一层成对引号剥掉 (不处理内部转义)  */
 function stripOneQuoteLayer(v: string): string {
   if (
     v.length >= 2 &&
@@ -240,18 +245,18 @@ function stripOneQuoteLayer(v: string): string {
 }
 
 /**
- * 解析并执行 \set / \unset（整行含前导 \）, 就地修改 vars.
- * 返回状态消息字符串（由调用方决定写到 stdout 还是 stderr）.
+ * 解析并执行 \set / \unset (整行含前导 \) , 就地修改 vars.
+ * 返回状态消息字符串 (由调用方决定写到 stdout 还是 stderr) .
  *
- * - \set            列举所有变量（name = 'value'）
+ * - \set            列举所有变量 (name = 'value')
  * - \set NAME       置空串
- * - \set NAME val   val = 名后余部（保留内部空格）, 剥一层成对引号
+ * - \set NAME val   val = 名后余部 (保留内部空格) , 剥一层成对引号
  * - \unset NAME     删除变量
  */
 export function applySetCommand(input: string, vars: VarStore): { message: string } {
   const body = input.trim().replace(/^\\/, '');
 
-  // 拆出命令名与命令之后的余部（余部保留内部空白）
+  // 拆出命令名与命令之后的余部 (余部保留内部空白)
   const sp = body.search(/\s/);
   const cmd = sp === -1 ? body : body.slice(0, sp);
   const after = sp === -1 ? '' : body.slice(sp).trimStart();
