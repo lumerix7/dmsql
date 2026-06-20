@@ -13,7 +13,7 @@ export const SQL_KEYWORDS = [
 
 export const META_COMMANDS = [
   '\\l', '\\dn', '\\du', '\\dt', '\\dv', '\\di', '\\df', '\\d', '\\d+',
-  '\\conninfo', '\\timing', '\\x', '\\pset', '\\set', '\\c', '\\i', '\\e',
+  '\\conninfo', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\c', '\\i', '\\e',
   '\\?', '\\q',
 ];
 

@@ -1,31 +1,31 @@
 # dmsql
 
-达梦数据库命令行工具，用法对齐 `psql`。
+达梦数据库命令行工具, 用法对齐 `psql`.
 
-设计文档见 [`docs/design/`](docs/design/)。
+设计文档见 [`docs/design/`](docs/design/).
 
 ## 安装
 
-一键安装（推荐，**copy-style 全局安装，不软链当前仓库**）：
+一键安装 (推荐, **copy-style 全局安装, 不软链当前仓库**) :
 
 ```bash
-./install.sh           # 交互确认；或 ./install.sh -y 免确认
+./install.sh           # 交互确认; 或 ./install.sh -y 免确认
 ```
 
-脚本会 `npm install` → `npm pack`（触发 prepack 构建单文件）→ `npm install -g` tarball，
-并在 `~/.config/dmsql/config.json` 生成连接配置（从 `config.example.json`）。
+脚本会 `npm install` → `npm pack` (触发 prepack 构建单文件) → `npm install -g` tarball,
+并在 `~/.config/dmsql/config.json` 生成连接配置 (从 `config.example.json`) .
 
-手动等价步骤：
+手动等价步骤:
 
 ```bash
 npm install
 npm pack                              # prepack 自动构建 dist/cli.js
-npm install -g ./damengdb-dmsql-*.tgz  # 复制构建产物到全局；命令为 dmsql
+npm install -g ./damengdb-dmsql-*.tgz  # 复制构建产物到全局; 命令为 dmsql
 ```
 
-> 不要用 `npm link`，那会软链到当前仓库源码。包名 `@damengdb/dmsql`，命令 `dmsql`。
+> 不要用 `npm link`, 那会软链到当前仓库源码. 包名 `@damengdb/dmsql`, 命令 `dmsql`.
 
-## 用法（M1）
+## 用法 (M1)
 
 ```bash
 dmsql -c "select * from dual"                     # 执行 SQL 后退出
@@ -33,42 +33,42 @@ dmsql -f script.sql                               # 执行脚本文件
 echo "select 1" | dmsql                           # 管道 stdin
 dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."     # 显式连接参数
 dmsql -C prod -c "..."                            # 使用命名 service
-dmsql -c "select * from t" -o out.csv --csv -t    # 导出 CSV（无表头）
+dmsql -c "select * from t" -o out.csv --csv -t    # 导出 CSV (无表头)
 ```
 
 ### ⚠️ V$ 动态视图与 `$`
 
-`$` 在 shell 中是元字符。**双引号下 `$version` 会被当成变量展开**，导致
-`dmsql -c "select * from v$version"` 实际发送 `select * from v`，报"无效的表或视图名[V]"。
+`$` 在 shell 中是元字符. **双引号下 `$version` 会被当成变量展开**, 导致
+`dmsql -c "select * from v$version"` 实际发送 `select * from v`, 报"无效的表或视图名[V]".
 
-请使用单引号或转义：
+请使用单引号或转义:
 
 ```bash
-dmsql -c 'select * from v$version'      # 推荐：单引号
-dmsql -c "select * from v\$version"     # 或：转义 $
+dmsql -c 'select * from v$version'      # 推荐: 单引号
+dmsql -c "select * from v\$version"     # 或: 转义 $
 ```
 
-（交互式 REPL（M3）内输入不经 shell，天然免疫此问题。）
+ (交互式 REPL (M3) 内输入不经 shell, 天然免疫此问题. )
 
 ## 连接配置
 
-优先级：CLI flag > 命名 service(`-C`) > 环境变量 > 配置文件 `defaultService`。
+优先级: CLI flag > 命名 service(`-C`) > 环境变量 > 配置文件 `defaultService`.
 
-环境变量：`DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMDATABASE` `DMSCHEMA`。
+环境变量: `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMDATABASE` `DMSCHEMA`.
 
-**密码（对齐 psql）**：不接受命令行明文密码。解析顺序：`-W` 强制提示 > `DMPASSWORD`
-环境变量 > 配置文件 > `~/.dmpass` 文件 > （TTY 下）提示输入；`-w` 表示从不提示。
+**密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > `DMPASSWORD`
+环境变量 > 配置文件 > `~/.dmpass` 文件 >  (TTY 下) 提示输入; `-w` 表示从不提示.
 
-`~/.dmpass`（对齐 psql `.pgpass`）：每行 `host:port:database:user:password`，字段可用 `*`
-通配，`\:` `\\` 转义，`#` 注释。文件须 `chmod 600`（否则被忽略）。可用 `DMPASSFILE` 改路径。
+`~/.dmpass` (对齐 psql `.pgpass`) : 每行 `host:port:database:user:password`, 字段可用 `*`
+通配, `\:` `\\` 转义, `#` 注释. 文件须 `chmod 600` (否则被忽略) . 可用 `DMPASSFILE` 改路径.
 
-配置文件查找顺序：先项目级（cosmiconfig 从当前目录向上找 `.dmrc.yaml` / `.dmrc.json` /
-`dm.config.js` 等），找不到时回退全局 `~/.config/dmsql/config.{yaml,yml,json}`（**优先 YAML**，
-`install.sh` 默认生成 `config.yaml`）。
+配置文件查找顺序: 先项目级 (cosmiconfig 从当前目录向上找 `.dmrc.yaml` / `.dmrc.json` /
+`dm.config.js` 等) , 找不到时回退全局 `~/.config/dmsql/config.{yaml,yml,json}` (**优先 YAML**,
+`install.sh` 默认生成 `config.yaml`) .
 
-**支持的参数**（命名对齐 libpq/psql）：`defaultService`（不带 `-C` 时使用的 service 名）+
-`services.<name>` 下的 `host` / `port` / `user` / `password`(可选，建议改用 DMPASSWORD 或 .dmpass) /
-`dbname`(可选) / `schema`(可选，连接后 `SET SCHEMA`)。YAML 示例（见 `config.example.yaml`）：
+**支持的参数** (命名对齐 libpq/psql) : `defaultService` (不带 `-C` 时使用的 service 名) +
+`services.<name>` 下的 `host` / `port` / `user` / `password`(可选, 建议改用 DMPASSWORD 或 .dmpass) /
+`dbname`(可选) / `schema`(可选, 连接后 `SET SCHEMA`). YAML 示例 (见 `config.example.yaml`) :
 
 ```yaml
 defaultService: local       # 对齐 PG pg_service.conf 的 service 概念
@@ -77,50 +77,50 @@ services:
     host: 127.0.0.1
     port: 5236
     user: SYSDBA
-    # password: SYSDBA   # 可选；更安全用 DMPASSWORD / ~/.dmpass
+    # password: SYSDBA   # 可选; 更安全用 DMPASSWORD / ~/.dmpass
     dbname: ''           # 可选
-    schema: ''           # 可选：连接后 SET SCHEMA
+    schema: ''           # 可选: 连接后 SET SCHEMA
 ```
 
-## 交互式 REPL（M3）
+## 交互式 REPL (M3)
 
-直接运行 `dmsql`（终端中、无 `-c`/`-f`）进入 psql 风格交互终端：
+直接运行 `dmsql` (终端中、无 `-c`/`-f`) 进入 psql 风格交互终端:
 
 ```
 $ dmsql -C local
 local=> select * from dual;
-local=> select 1,           -- 多行：未遇 ; 显示续行提示
+local=> select 1,           -- 多行: 未遇 ; 显示续行提示
 local->        2;
 local=> \dt                 -- 元命令
-local=> \x on               -- 扩展显示；\timing on 显示耗时
+local=> \x on               -- 扩展显示; \timing on 显示耗时
 local=> \c prod             -- 切换 service
 local=> \q
 ```
 
-特性：多行累积（`;` 结束）、Tab 补全（关键字 / 表名 / 元命令 / 连接别名）、
-`~/.dm_history` 历史、`\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`。
-REPL 内输入不经 shell，`v$` 视图天然免疫 `$` 展开问题。
+特性: 多行累积 (`;` 结束) 、Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) 、
+`~/.dm_history` 历史、`\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
+REPL 内输入不经 shell, `v$` 视图天然免疫 `$` 展开问题.
 
-## 元命令（对齐 psql）
+## 元命令 (对齐 psql)
 
-反斜杠元命令在 `-c` / `-f` / 管道中均可用（需置于独立行）：
+反斜杠元命令在 `-c` / `-f` / 管道中均可用 (需置于独立行) :
 
 ```bash
 dmsql -c '\dt'                # 列当前 schema 的表
-dmsql -c '\dt sys.*'          # 列 SYS 下所有表（schema.通配）
-dmsql -c '\d users'           # 表结构（列/类型/可空/默认）
+dmsql -c '\dt sys.*'          # 列 SYS 下所有表 (schema.通配)
+dmsql -c '\d users'           # 表结构 (列/类型/可空/默认)
 dmsql -c '\d+ users'          # 表结构 + 注释
 dmsql -c '\dn'                # schema · \du 用户 · \dv 视图 · \di 索引 · \df 函数
 dmsql -c '\l'                 # 数据库 · \conninfo 连接信息 · \? 帮助
 ```
 
-`\conninfo` / `\?` 无需连接数据库即可使用。
+`\conninfo` / `\?` 无需连接数据库即可使用.
 
-## 输出格式（对齐 psql）
+## 输出格式 (对齐 psql)
 
-短 flag：`-A`（非对齐）、`-t`（仅数据行）、`-F`（非对齐分隔符）、`--csv`、`-o`（写文件）。
+短 flag: `-A` (非对齐) 、`-t` (仅数据行) 、`-F` (非对齐分隔符) 、`--csv`、`-o` (写文件) .
 
-打印选项统一用 `-P key=val`（可重复）：
+打印选项统一用 `-P key=val` (可重复) :
 
 ```bash
 dmsql -c 'select 1' -P format=json          # aligned|unaligned|csv|tsv|json
@@ -129,34 +129,70 @@ dmsql -c 'select 1' -P fieldsep=,           # 非对齐字段分隔符
 dmsql -c 'select 1' -P tuples_only=on       # 等价 -t
 ```
 
-优先级：`-P format=...` > `--csv` > `-A` > 默认 `aligned`。
+优先级: `-P format=...` > `--csv` > `-A` > 默认 `aligned`.
 
-表格边框/线条（默认与 psql 一致）：
+表格边框/线条 (默认与 psql 一致) :
 
 ```bash
-dmsql -c 'select 1'                              # 默认：border=1 ascii（psql 默认样式）
+dmsql -c 'select 1'                              # 默认: border=1 ascii (psql 默认样式)
 dmsql -c 'select 1' -P border=2                  # ASCII 外框 +---+
 dmsql -c 'select 1' -P border=2 -P linestyle=unicode   # Unicode box ┌─┬─┐
 ```
 
-## 导入导出 \copy（M4）
+## 导入导出 \copy (M4)
 
 ```bash
 dmsql -c '\copy users to users.csv'                       # 表 → CSV
 dmsql -c '\copy (select * from t where a=1) to t.tsv tsv' # 查询 → TSV
-dmsql -c '\copy users from users.csv csv header'          # CSV → 表（首行为列名）
+dmsql -c '\copy users from users.csv csv header'          # CSV → 表 (首行为列名)
 ```
 
-## 单事务 -1（M4）
+## 单事务 -1 (M4)
 
 ```bash
-dmsql -1 -f migrate.sql      # 全部语句包在一个事务：成功提交，任一失败则整体回滚
+dmsql -1 -f migrate.sql      # 全部语句包在一个事务: 成功提交, 任一失败则整体回滚
 ```
 
-## 单文件可执行（实验性）
+## 变量 `\set` (M5-a)
+
+psql 风格变量, REPL 与 `-c`/`-f` 通用. `\set` 是元命令, 只改本地状态, **绝不送数据库**.
 
 ```bash
-npm run package:sea          # 生成 dist/dmsql（基于 Node SEA，需在目标平台本机构建）
+dmsql -C local -c '\set q hello' -c "select :'q' from dual"   # 字符串字面量: 'hello'
+```
+
+REPL 内:
+
+```
+local=> \set q hello
+local=> select :'q' from dual;        -- :'q'  → 'hello' (SQL 字符串字面量)
+local=> select :q from dual;          -- :q    → hello (原样文本)
+local=> select :"USER" from dual;     -- :"USER" → "SYSDBA" (标识符; 取自动变量)
+local=> \set                          -- 列举所有变量
+local=> \unset q
+```
+
+三种形式:
+
+| 写法      | 含义                                       |
+|-----------|--------------------------------------------|
+| `:name`   | 原样文本替换 (未定义则原样保留)            |
+| `:'name'` | 包成 SQL 字符串字面量 (内嵌 `'` 双写转义)  |
+| `:"name"` | 包成 SQL 标识符 (内嵌 `"` 双写转义)        |
+
+自动变量 (连接即种、`\c` 切换后重种) : `USER` `HOST` `PORT` `DBNAME` `SCHEMA`.
+
+插值在语句切分**之后**进行 (按 `;` 拆好再替换) , 因此变量值里的 `;` 不会改写语句边界;
+替换是 lexer-aware 的, 跳过单/双引号串与注释 (串/注释内的 `:x` 不替换) .
+
+> ⚠️ DM (Oracle 系) 也用 `:name`/`:1` 作为绑定参数占位符, 与 psql 的 `:name` 变量语法冲突.
+> 本工具当前未启用绑定参数, 未定义的 `:name` 会原样透传; 仅当存在同名变量时变量才生效.
+> 用 `:'name'`/`:"name"` 可避免歧义. `LAST_ERROR`、`\echo`/`\if` 等留待后续.
+
+## 单文件可执行 (实验性)
+
+```bash
+npm run package:sea          # 生成 dist/dmsql (基于 Node SEA, 需在目标平台本机构建)
 ```
 
 ## 开发
@@ -169,5 +205,5 @@ npm test
 
 ## 路线图
 
-M1 非交互核心 ✓ · M2 元命令(`\d*`)+pager · M3 REPL · M4 `\copy`/打包/迁移。详见
-[`docs/design/05-roadmap.md`](docs/design/05-roadmap.md)。
+M1 非交互核心 ✓ · M2 元命令(`\d*`)+pager · M3 REPL · M4 `\copy`/打包 · M5-a `\set` 变量. 详见
+[`docs/design/05-roadmap.md`](docs/design/05-roadmap.md).

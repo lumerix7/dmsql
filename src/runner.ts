@@ -14,6 +14,7 @@ import { renderResult } from './render';
 import { createPager } from './render/pager';
 import { isMetaCommand, runMeta } from './meta/registry';
 import { isCopyCommand, parseCopy, runCopy } from './meta/copy';
+import { VarStore, interpolate, applySetCommand, isSetCommand } from './core/vars';
 import type { ConnectionParams, RenderOptions } from './core/types';
 
 export interface RunOptions {
@@ -64,6 +65,8 @@ export async function run(opts: RunOptions): Promise<number> {
 
   // 惰性建连：纯文本元命令（\? \conninfo）无需连接数据库
   const conn = new Connection(opts.params);
+  // psql 风格变量（\set / :var）：本地状态，随本次 run 存在，预种自动变量
+  const vars = new VarStore(opts.params);
   let opened = false;
   const ensureOpen = async () => {
     if (!opened) {
@@ -85,9 +88,18 @@ export async function run(opts: RunOptions): Promise<number> {
           if (!opts.quiet) process.stderr.write(chalk.gray(msg + '\n'));
           continue;
         }
-        const sql = item.kind === 'meta' ? resolveMeta(item.text, opts, out) : item.text;
-        if (sql === null) break; // \q
-        if (sql === '') continue; // 纯文本元命令已直接输出
+        // \set / \unset：本地变量，不送 DB，绝不建连（状态走 stderr，不污染 -o/管道）
+        if (item.kind === 'meta' && isSetCommand(item.text)) {
+          const { message } = applySetCommand(item.text, vars);
+          if (!opts.quiet && message) process.stderr.write(chalk.gray(message + '\n'));
+          continue;
+        }
+        const raw = item.kind === 'meta' ? resolveMeta(item.text, opts, out) : item.text;
+        if (raw === null) break; // \q
+        if (raw === '') continue; // 纯文本元命令已直接输出
+        // 仅对用户 SQL 插值：\dt 等字典生成的 SQL 不插值，避免表名含 : 被误替换。
+        // 插值在切分之后（extractItems 已按 ; 拆好），变量值里的 ; 不会改写语句边界。
+        const sql = item.kind === 'sql' ? interpolate(raw, vars) : raw;
         await ensureOpen();
         const result = await runStatement(conn, sql, [], undefined, autoCommit);
         if (result.kind === 'query') {

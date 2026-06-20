@@ -2,7 +2,7 @@
  * 元命令注册与分派（psql 反斜杠命令）
  *
  * M2：非交互模式（-c/-f）下支持字典查询类与 \conninfo / \? / \q。
- * 开关类（\timing \x \pset \set \c）在 REPL（M3）支持。
+ * 开关类（\timing \x \pset \c）为 REPL（M3）持久状态；\set / \unset 见 core/vars.ts（两路通用）。
  */
 
 import type { ConnectionParams } from '../core/types';
@@ -81,11 +81,10 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'q':
     case 'quit':
       return { type: 'quit' };
-    // 开关类：REPL（M3）才有持久状态
+    // 开关类：REPL（M3）才有持久状态（\set/\unset 在 runner/shell 提前拦截，不经过此处）
     case 'x':
     case 'timing':
     case 'pset':
-    case 'set':
     case 'c':
     case 'connect':
       throw new Error(`\\${cmd} is interactive-only (REPL); in non-interactive mode use the matching CLI flag (e.g. -P, -C)`);
@@ -122,6 +121,13 @@ function helpText(): string {
     '  \\c <alias>        switch named connection',
     '  \\i <file>         run script file',
     '  \\e                edit in external editor then run',
+    'Variables:',
+    '  \\set [name [val]] set/list psql-style variable (\\set alone lists all)',
+    '  \\unset name       remove variable',
+    '  :name             substitute variable verbatim (unquoted)',
+    "  :'name'           substitute as SQL string literal",
+    '  :"name"           substitute as SQL identifier',
+    '  auto vars         USER HOST PORT DBNAME SCHEMA',
     '  pat supports schema.name and wildcards * ? (filters by current schema; identifiers matched uppercase)',
   ].join('\n');
 }

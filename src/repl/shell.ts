@@ -21,6 +21,7 @@ import { CliError } from '../core/error-mapper';
 import { renderResult } from '../render';
 import { runMeta } from '../meta/registry';
 import { parseCopy, runCopy } from '../meta/copy';
+import { VarStore, interpolate, applySetCommand } from '../core/vars';
 import { applyPset } from './pset';
 import {
   SQL_KEYWORDS,
@@ -46,6 +47,9 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let label = deps.label;
   let render = deps.render;
   let timing = false;
+
+  // psql 风格变量（\set / :var）：随 REPL 会话存在，预种自动变量，\c 切换后重种
+  const vars = new VarStore(params);
 
   let conn = new Connection(params);
   let opened = false;
@@ -141,9 +145,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     }
 
     async function execSql(sql: string): Promise<void> {
+      // 插值在切分之后（splitWithRemainder 已按 ; 拆好），变量值里的 ; 不会改写边界。
+      // execSql 是 REPL 所有 SQL 的唯一汇聚点，覆盖 handleLine / \i / \e。
+      const interp = interpolate(sql, vars);
       await ensureOpen();
       const start = Date.now();
-      const result = await runStatement(conn, sql);
+      const result = await runStatement(conn, interp);
       if (result.kind === 'query') {
         await renderResult(result, render, process.stdout);
       } else {
@@ -180,9 +187,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           return false;
         }
         case 'set':
-          // placeholder: full variable system is a later milestone
-          process.stdout.write(chalk.gray('(\\set variable system is not implemented yet)\n'));
+        case 'unset': {
+          // \set [name [value]] / \unset name —— 本地变量，不送 DB
+          const { message } = applySetCommand(input, vars);
+          process.stdout.write(chalk.gray(message + '\n'));
           return false;
+        }
         case 'c':
         case 'connect':
           await switchConnection(arg);
@@ -227,6 +237,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       conn = newConn;
       opened = true;
       params = next;
+      vars.reseedAuto(params);
       label = alias;
       await refreshTableCache();
       process.stdout.write(chalk.green(`switched to service "${alias}"\n`));
