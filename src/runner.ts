@@ -16,6 +16,7 @@ import { isMetaCommand, runMeta } from './meta/registry';
 import { renderDescribe } from './meta/describe';
 import { isCopyCommand, parseCopy, runCopy } from './meta/copy';
 import { isClientCommand, runClientCommand } from './meta/client';
+import { CondStack, isConditional } from './core/cond';
 import {
   VarStore,
   interpolate,
@@ -82,6 +83,7 @@ export async function run(opts: RunOptions): Promise<number> {
   if (opts.initialVars) {
     for (const [k, v] of Object.entries(opts.initialVars)) vars.set(k, v);
   }
+  const cond = new CondStack(); // \if/\elif/\else/\endif 条件栈
   let opened = false;
   const ensureOpen = async () => {
     if (!opened) {
@@ -96,6 +98,12 @@ export async function run(opts: RunOptions): Promise<number> {
     const items = extractItems(opts.sources);
     for (const item of items) {
       try {
+        // \if/\elif/\else/\endif: 任何分支状态下都要处理 (跟踪嵌套) ; 其余在非活动分支跳过
+        if (item.kind === 'meta' && isConditional(item.text)) {
+          cond.handle(item.text, (expr) => varIsOn(interpolate(expr, vars).trim()));
+          continue;
+        }
+        if (!cond.executing()) continue;
         if (item.kind === 'meta') {
           const text = item.text;
           // \copy 需要执行上下文 (连接 + 文件 IO) , 单独处理
@@ -165,6 +173,12 @@ export async function run(opts: RunOptions): Promise<number> {
         // 默认出错继续 (对齐 psql ON_ERROR_STOP=off) ; 置 ON_ERROR_STOP 或 -1 单事务时首错即停.
         if (opts.singleTransaction || varIsOn(vars.get('ON_ERROR_STOP'))) break;
       }
+    }
+
+    // 脚本结束仍有未闭合的 \if (对齐 psql: 报错)
+    if (cond.openDepth > 0) {
+      printError(new Error('reached end of input without closing \\if'), opts.verbose);
+      exitCode = 1;
     }
 
     // 单事务 (-1) : 全部成功则提交, 否则回滚

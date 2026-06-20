@@ -82,7 +82,8 @@ schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位
 
 | key           | 取值                                 | 默认      | 说明 |
 |---------------|--------------------------------------|-----------|------|
-| `format`      | `aligned\|unaligned\|csv\|tsv\|json` | `aligned` | 输出格式 (`tsv`/`json` 为本工具扩展) |
+| `format`      | `aligned\|wrapped\|unaligned\|csv\|tsv\|json` | `aligned` | 输出格式 (`tsv`/`json` 为本工具扩展) |
+| `columns`     | 非负整数                             | `0` (自动) | `wrapped` 目标宽度; `0`=终端宽 (非 TTY 回退 80) |
 | `null`        | 任意串                               | 空        | NULL 显示串 |
 | `fieldsep`    | 任意串                               | `|`       | 非对齐字段分隔符 |
 | `tuples_only` | `on\|off` (简写 `t`)                 | `off`     | 只输出数据行 |
@@ -91,7 +92,7 @@ schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位
 | `expanded`    | `on\|off` (简写 `x`)                 | `off`     | 扩展显示: 每列一行 |
 | `pager`       | `on\|off`                            | `on`      | 结果接入 `$PAGER` (默认 `less -FSRX`) ; `-P` (非交互) 与 REPL `\pset pager` 均支持 |
 
-> `-P` (非交互) 与 REPL `\pset` 现已支持全部 8 项 (含 `pager`) . REPL 内分页: 结果先渲染到临时文件再交
+> `-P` (非交互) 与 REPL `\pset` 现已支持全部 9 项 (含 `columns`/`pager`) . REPL 内分页: 结果先渲染到临时文件再交
 > `$PAGER` 打开 (文件作参数, 键盘归 pager, 不与 readline 抢 stdin; 同步执行, 与 `\e`/`\!` 一致) ;
 > `less -F` 内容不足一屏直出, `-X` 不清屏. `\o` 重定向与 `\watch` 期间不分页.
 > 源码: CLI 在 [`src/cli.ts`](../../src/cli.ts), REPL `\pset` 在 [`src/repl/pset.ts`](../../src/repl/pset.ts), 分页在 [`src/repl/shell.ts`](../../src/repl/shell.ts).

@@ -1,10 +1,10 @@
 /**
- * REPL 内 \pset / \x 的渲染选项更新（纯函数，便于测试）
+ * REPL 内 \pset / \x 的渲染选项更新 (纯函数, 便于测试)
  */
 
 import type { OutputFormat, RenderOptions } from '../core/types';
 
-const FORMATS: OutputFormat[] = ['aligned', 'unaligned', 'csv', 'tsv', 'json'];
+const FORMATS: OutputFormat[] = ['aligned', 'wrapped', 'unaligned', 'csv', 'tsv', 'json'];
 
 export function isOn(v: string | undefined): boolean {
   return v !== undefined && /^(on|true|1|yes)$/i.test(v);
@@ -16,8 +16,8 @@ export interface PsetResult {
 }
 
 /**
- * 应用一个 \pset key [val]，返回新的渲染选项与提示信息。
- * 支持：format / null / fieldsep / border / expanded / tuples_only。
+ * 应用一个 \pset key [val], 返回新的渲染选项与提示信息.
+ * 支持: format / null / fieldsep / border / expanded / tuples_only.
  */
 export function applyPset(
   render: RenderOptions,
@@ -39,6 +39,12 @@ export function applyPset(
     case 'null':
       next.nullStr = val ?? '';
       return { render: next, message: `null display: "${next.nullStr}"` };
+    case 'columns': {
+      const n = parseInt(val ?? '', 10);
+      if (Number.isNaN(n) || n < 0) throw new Error('columns must be a non-negative integer');
+      next.columns = n; // 0 = 自动 (终端宽度)
+      return { render: next, message: `target width (columns): ${n === 0 ? 'auto' : n}` };
+    }
     case 'fieldsep':
       next.fieldSeparator = val ?? '|';
       return { render: next, message: `field separator: "${next.fieldSeparator}"` };

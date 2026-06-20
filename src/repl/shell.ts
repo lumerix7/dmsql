@@ -23,6 +23,7 @@ import { runMeta } from '../meta/registry';
 import { renderDescribe } from '../meta/describe';
 import { parseCopy, runCopy } from '../meta/copy';
 import { VarStore, interpolate, applySetCommand, varIsOn, echoesQueries } from '../core/vars';
+import { CondStack, isConditional } from '../core/cond';
 import { isClientCommand, runClientCommand } from '../meta/client';
 import { applyPset } from './pset';
 import {
@@ -66,6 +67,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let queryOutStream: fs.WriteStream | null = null;
   let lastSql = '';
   let watching = false; // \watch 进行中: 忽略 line 事件, 靠 rl 'SIGINT' 退出
+  const cond = new CondStack(); // \if/\elif/\else/\endif 条件栈
   const qout = (): NodeJS.WritableStream => queryOutStream ?? process.stdout;
 
   /**
@@ -209,6 +211,13 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     });
 
     async function handleLine(line: string): Promise<void> {
+      // \if/\elif/\else/\endif: 任何分支状态下都要处理 (跟踪嵌套)
+      if (isConditional(line)) {
+        cond.handle(line.trim(), (expr) => varIsOn(interpolate(expr, vars).trim()));
+        return;
+      }
+      // 非活动分支: 跳过该行 (SQL 与其它元命令都不执行)
+      if (!cond.executing()) return;
       // psql 风格: help (可带参数, 忽略) → 显示总览帮助 (详细元命令见 \?)
       const helpCmd = line.trim().toLowerCase();
       if (buffer.length === 0 && (helpCmd === 'help' || helpCmd.startsWith('help '))) {
@@ -310,6 +319,39 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           } else {
             for (const s of splitStatements(sqlText)) {
               if (s.trim()) await execSql(s, { expanded });
+            }
+          }
+          return false;
+        }
+        case 'gexec': {
+          // 执行查询缓冲, 把结果每个单元格当 SQL 顺序执行 (对齐 psql \gexec)
+          const sqlText = buffer.trim() || lastSql;
+          buffer = '';
+          if (!sqlText) {
+            process.stdout.write(chalk.gray('(empty query buffer)\n'));
+            return false;
+          }
+          await ensureOpen();
+          for (const s of splitStatements(sqlText)) {
+            if (!s.trim()) continue;
+            lastSql = s;
+            const result = await runStatement(conn, interpolate(s, vars));
+            if (result.kind !== 'query') continue;
+            // 先物化所有单元格 (行内从左到右, 行间自上而下) , 再依次执行 (避免游标被 DDL 失效)
+            const cmds: string[] = [];
+            for await (const row of result.rows) {
+              for (const v of Object.values(row)) {
+                if (v !== null && v !== undefined && String(v).trim()) cmds.push(String(v));
+              }
+            }
+            for (const c of cmds) {
+              if (echoesQueries(vars.get('ECHO'))) process.stderr.write(chalk.gray(c + '\n'));
+              const rr = await runStatement(conn, c);
+              if (rr.kind === 'query') {
+                await paged((o) => renderResult(rr, render, o), qout());
+              } else {
+                process.stdout.write(chalk.gray(`${rr.rowsAffected} row(s) affected\n`));
+              }
             }
           }
           return false;

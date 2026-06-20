@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Writable } from 'stream';
 import { splitStatements, splitWithRemainder } from '../core/sql-splitter';
 import { mapError } from '../core/error-mapper';
-import { renderAligned, renderUnaligned } from '../render/table';
+import { renderAligned, renderWrapped, renderUnaligned } from '../render/table';
 import { renderCsv, renderJson } from '../render/formats';
 import type { ColumnMeta, RenderOptions, Row } from '../core/types';
 
@@ -197,6 +197,47 @@ describe('render aligned', () => {
     expect(lines[0]).toBe('+----+------+'); // 顶框
     expect(lines[1]).toBe('| ID | NAME |'); // 表头
     expect(lines[2]).toBe('+----+------+'); // 中线
+  });
+});
+
+describe('render wrapped', () => {
+  it('放得下时输出与 aligned 完全一致', async () => {
+    const data = () => gen([{ ID: 1, NAME: 'alice' }, { ID: 2, NAME: 'bob' }]);
+    const a = await capture((out) => renderAligned(cols, data(), baseOpts, out));
+    const w = await capture((out) =>
+      renderWrapped(cols, data(), { ...baseOpts, format: 'wrapped', columns: 200 }, out)
+    );
+    expect(w).toBe(a);
+  });
+
+  it('超宽列按目标宽度折行, 续行末尾带 + 标记', async () => {
+    const c: ColumnMeta[] = [{ name: 'V' }];
+    const text = await capture((out) =>
+      renderWrapped(
+        c,
+        gen([{ V: 'abcdefghij' }]),
+        { ...baseOpts, format: 'wrapped', border: 1, columns: 5 },
+        out
+      )
+    );
+    expect(text).toContain('abcde+'); // 第一段 + 续行标记
+    expect(text).toContain('fghij'); // 第二段
+    expect(text).toContain('(1 row)');
+  });
+
+  it('CJK 全角按 2 计宽折行', async () => {
+    const c: ColumnMeta[] = [{ name: 'V' }];
+    const text = await capture((out) =>
+      renderWrapped(
+        c,
+        gen([{ V: '中文字符' }]), // 每字宽 2, 共 8
+        { ...baseOpts, format: 'wrapped', border: 1, columns: 4 },
+        out
+      )
+    );
+    // 宽 4 → 每行 2 个全角字
+    expect(text).toContain('中文+');
+    expect(text).toContain('字符');
   });
 });
 

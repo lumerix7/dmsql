@@ -48,7 +48,7 @@
 | `--no-psqlrc`               | `--no-color`                | 禁用颜色 (非 TTY 自动禁用)  |
 
 > 不再提供非 psql 的 `--format` / `--json` / `--null`, 统一通过 `-P` 设置:
-> `-P format=aligned\|unaligned\|csv\|tsv\|json` (`tsv`/`json` 为本工具对 psql 的扩展取值) ,
+> `-P format=aligned\|wrapped\|unaligned\|csv\|tsv\|json` (`tsv`/`json` 为本工具对 psql 的扩展取值; `wrapped` 配 `-P columns=N` 折行) ,
 > `-P null=<str>`, `-P fieldsep=<str>`, `-P tuples_only=on`.
 > 优先级: `-P format=...` > `--csv` > `-A` > 默认 `aligned`.
 

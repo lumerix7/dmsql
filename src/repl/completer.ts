@@ -15,7 +15,8 @@ export const META_COMMANDS = [
   '\\l', '\\dn', '\\du', '\\dt', '\\dv', '\\di', '\\df', '\\ds', '\\d', '\\d+',
   '\\sf', '\\sv',
   '\\conninfo', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\c', '\\i', '\\e',
-  '\\g', '\\gx', '\\p', '\\r', '\\o', '\\watch',
+  '\\g', '\\gx', '\\gexec', '\\p', '\\r', '\\o', '\\watch',
+  '\\if', '\\elif', '\\else', '\\endif',
   '\\!', '\\cd', '\\echo', '\\qecho',
   '\\?', '\\q',
 ];

@@ -9,6 +9,7 @@ import {
   varIsOn,
   echoesQueries,
 } from '../core/vars';
+import { CondStack, isConditional } from '../core/cond';
 import type { ConnectionParams, RenderOptions } from '../core/types';
 
 // --- runner 级集成测试专用: mock 掉建连与执行, 断言"不建连 / 不送 DB / 插值后的 SQL" ---
@@ -439,6 +440,136 @@ describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', 
     for (const call of runStatementMock.mock.calls) {
       expect(call[4]).toBe(false);
     }
+  });
+});
+
+describe('CondStack (\\if/\\elif/\\else/\\endif)', () => {
+  // 简单布尔求值: on/1/true 为真
+  const ev = (e: string): boolean => /^(on|true|1|yes)$/i.test(e.trim());
+
+  it('isConditional 识别四个命令', () => {
+    for (const c of ['\\if x', '\\elif y', '\\else', '\\endif']) {
+      expect(isConditional(c)).toBe(true);
+    }
+    expect(isConditional('\\dt')).toBe(false);
+    expect(isConditional('select 1')).toBe(false);
+  });
+
+  it('if on → 执行; if off → 不执行', () => {
+    const a = new CondStack();
+    a.handle('\\if on', ev);
+    expect(a.executing()).toBe(true);
+    a.handle('\\endif', ev);
+    expect(a.executing()).toBe(true);
+
+    const b = new CondStack();
+    b.handle('\\if off', ev);
+    expect(b.executing()).toBe(false);
+  });
+
+  it('elif/else: 仅第一个为真的分支活动', () => {
+    const s = new CondStack();
+    s.handle('\\if off', ev);
+    expect(s.executing()).toBe(false);
+    s.handle('\\elif on', ev);
+    expect(s.executing()).toBe(true);
+    s.handle('\\elif on', ev); // 已取定, 后续不活动
+    expect(s.executing()).toBe(false);
+    s.handle('\\else', ev);
+    expect(s.executing()).toBe(false);
+    s.handle('\\endif', ev);
+    expect(s.executing()).toBe(true);
+  });
+
+  it('else: 前面都为假时才活动', () => {
+    const s = new CondStack();
+    s.handle('\\if off', ev);
+    s.handle('\\else', ev);
+    expect(s.executing()).toBe(true);
+    s.handle('\\endif', ev);
+    expect(s.openDepth).toBe(0);
+  });
+
+  it('嵌套: 外层 off 时内层一律不活动 (死分支不求值)', () => {
+    const s = new CondStack();
+    let evalCount = 0;
+    const counting = (e: string): boolean => {
+      evalCount++;
+      return ev(e);
+    };
+    s.handle('\\if off', counting);
+    s.handle('\\if on', counting); // 父级死, 不应求值
+    expect(s.executing()).toBe(false);
+    s.handle('\\endif', counting);
+    s.handle('\\endif', counting);
+    expect(s.openDepth).toBe(0);
+    expect(evalCount).toBe(1); // 仅外层 \if off 求值过
+  });
+
+  it('语法错误: \\elif/\\else/\\endif 缺 \\if, \\else 后再 \\elif/\\else', () => {
+    expect(() => new CondStack().handle('\\elif on', ev)).toThrow(/without matching/);
+    expect(() => new CondStack().handle('\\endif', ev)).toThrow(/without matching/);
+    const s = new CondStack();
+    s.handle('\\if on', ev);
+    s.handle('\\else', ev);
+    expect(() => s.handle('\\elif on', ev)).toThrow(/after \\else/);
+    expect(() => s.handle('\\else', ev)).toThrow(/after \\else/);
+  });
+});
+
+describe('runner \\if 集成 (mock 执行)', () => {
+  const baseRender: RenderOptions = {
+    format: 'aligned',
+    tuplesOnly: false,
+    fieldSeparator: '|',
+    nullStr: '',
+    color: false,
+    border: 1,
+    lineStyle: 'ascii',
+    expanded: false,
+  };
+  const baseParams: ConnectionParams = { host: '127.0.0.1', port: 5236, user: 'SYSDBA' };
+
+  beforeEach(() => {
+    openMock.mockClear();
+    closeMock.mockClear();
+    runStatementMock.mockClear();
+    runStatementMock.mockResolvedValue({ kind: 'exec', rowsAffected: 0 });
+  });
+
+  const opts = (sources: string[]) => ({
+    params: baseParams,
+    sources,
+    render: baseRender,
+    quiet: true,
+    verbose: false,
+    pager: false,
+    singleTransaction: false,
+  });
+
+  it('\\if off: 块内 SQL 不执行', async () => {
+    const code = await run(opts(['\\if off\nselect 1 from dual;\n\\endif']));
+    expect(code).toBe(0);
+    expect(runStatementMock).not.toHaveBeenCalled();
+  });
+
+  it('\\if on: 块内 SQL 执行', async () => {
+    await run(opts(['\\if on\nselect 1 from dual;\n\\endif']));
+    expect(runStatementMock).toHaveBeenCalledTimes(1);
+    expect(runStatementMock.mock.calls[0][1]).toBe('select 1 from dual');
+  });
+
+  it('\\elif: 仅命中分支执行', async () => {
+    await run(
+      opts(['\\if off\nselect 1 from dual;\n\\elif on\nselect 2 from dual;\n\\else\nselect 3 from dual;\n\\endif'])
+    );
+    expect(runStatementMock).toHaveBeenCalledTimes(1);
+    expect(runStatementMock.mock.calls[0][1]).toBe('select 2 from dual');
+  });
+
+  it('未闭合 \\if: 退出码 1', async () => {
+    const code = await run(opts(['\\if on\nselect 1 from dual;']));
+    expect(code).toBe(1);
   });
 });
 

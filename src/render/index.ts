@@ -3,10 +3,10 @@
  */
 
 import type { QueryResult, RenderOptions } from '../core/types';
-import { renderAligned, renderUnaligned, renderExpanded } from './table';
+import { renderAligned, renderWrapped, renderUnaligned, renderExpanded } from './table';
 import { renderCsv, renderTsv, renderJson } from './formats';
 
-/** 渲染查询结果到指定输出流，返回行数 */
+/** 渲染查询结果到指定输出流, 返回行数 */
 export async function renderResult(
   result: QueryResult,
   opts: RenderOptions,
@@ -21,9 +21,14 @@ export async function renderResult(
       return renderJson(result.columns, result.rows, opts, out);
     case 'unaligned':
       return renderUnaligned(result.columns, result.rows, opts, out);
+    case 'wrapped':
+      // 扩展显示优先 (对齐 psql \x) ; 否则按目标宽度折行
+      return opts.expanded
+        ? renderExpanded(result.columns, result.rows, opts, out)
+        : renderWrapped(result.columns, result.rows, opts, out);
     case 'aligned':
     default:
-      // 扩展显示仅对对齐格式生效（对齐 psql \x）
+      // 扩展显示仅对对齐格式生效 (对齐 psql \x)
       return opts.expanded
         ? renderExpanded(result.columns, result.rows, opts, out)
         : renderAligned(result.columns, result.rows, opts, out);

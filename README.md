@@ -130,10 +130,34 @@ local=# select * from t          -- 多行累积 (无分号)
 local-# \p                       -- 显示当前查询缓冲
 local-# \g                       -- 执行缓冲 (= 分号); \g file 写文件; \gx 扩展显示
 local=# \r                       -- 清空缓冲
+local=# \gexec                   -- 执行缓冲, 把结果每格当 SQL 顺序执行 (元编程)
 local=# \o out.txt               -- 重定向查询结果到文件; \o 无参回到 stdout
 local=# \watch 2                 -- 每 2 秒重跑上条查询 (Ctrl-C 停止)
 local=# \! ls                    -- 执行 shell 命令; \cd 切目录
 local=# \echo done               -- 写 stdout; \qecho 写查询输出 (受 \o 影响)
+```
+
+脚本流程控制 `\if`/`\elif`/`\else`/`\endif` (脚本与 REPL 通用, 表达式经 `:var` 插值后按布尔解析):
+
+```bash
+dmsql -v prod=on -f deploy.sql      # 脚本里据变量选分支
+```
+```sql
+\if :prod
+  \echo deploying to prod
+\elif :test
+  \echo deploying to test
+\else
+  \echo deploying to dev
+\endif
+```
+
+`\gexec` 用结果生成并执行 SQL (元编程), 例如批量建索引:
+
+```sql
+select 'create index ix_'||column_name||' on t('||column_name||')'
+  from all_tab_columns where table_name='T'
+\gexec
 ```
 
 ## 元命令 (对齐 psql)
@@ -162,10 +186,11 @@ dmsql -c '\l'                 # 数据库 · \conninfo 连接信息 · \? 帮助
 打印选项统一用 `-P key=val` (可重复) :
 
 ```bash
-dmsql -c 'select 1' -P format=json          # aligned|unaligned|csv|tsv|json
+dmsql -c 'select 1' -P format=json          # aligned|wrapped|unaligned|csv|tsv|json
 dmsql -c 'select 1' -P null=NULL            # NULL 显示串
 dmsql -c 'select 1' -P fieldsep=,           # 非对齐字段分隔符
 dmsql -c 'select 1' -P tuples_only=on       # 等价 -t
+dmsql -c 'select ...' -P format=wrapped -P columns=80   # 超宽列折行至 80 列 (续行带 + 标记)
 ```
 
 优先级: `-P format=...` > `--csv` > `-A` > 默认 `aligned`.

@@ -44,7 +44,7 @@ export interface ExecResult {
 export type StatementResult = QueryResult | ExecResult;
 
 /** 输出格式 */
-export type OutputFormat = 'aligned' | 'unaligned' | 'csv' | 'tsv' | 'json';
+export type OutputFormat = 'aligned' | 'wrapped' | 'unaligned' | 'csv' | 'tsv' | 'json';
 
 /** 渲染选项 */
 export interface RenderOptions {
@@ -63,4 +63,6 @@ export interface RenderOptions {
   lineStyle: 'ascii' | 'unicode';
   /** 扩展显示: 每列一行 (对齐 psql \x / -P expanded)  */
   expanded: boolean;
+  /** wrapped 格式的目标宽度 (对齐 psql \pset columns) ; 0/未设 → 终端宽度, 非 TTY 回退 80 */
+  columns?: number;
 }

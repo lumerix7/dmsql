@@ -133,7 +133,7 @@ program
   .addOption(
     new Option(
       '-P, --pset <assignment>',
-      'set print option key=val (format|null|fieldsep|tuples_only|border|linestyle|expanded|pager), repeatable'
+      'set print option key=val (format|columns|null|fieldsep|tuples_only|border|linestyle|expanded|pager), repeatable'
     )
       .argParser(collect)
       .default([])
@@ -269,6 +269,7 @@ Notes:
       border: resolveBorder(pset),
       lineStyle: resolveLineStyle(pset),
       expanded: isOn(pset.expanded),
+      ...(pset.columns !== undefined ? { columns: Math.max(0, parseInt(pset.columns, 10) || 0) } : {}),
     };
 
     // 无输入: TTY 进入 REPL (M3) ; 否则报错
@@ -317,7 +318,7 @@ function parsePset(items: string[]): Record<string, string> {
   return map;
 }
 
-const FORMATS: OutputFormat[] = ['aligned', 'unaligned', 'csv', 'tsv', 'json'];
+const FORMATS: OutputFormat[] = ['aligned', 'wrapped', 'unaligned', 'csv', 'tsv', 'json'];
 
 function resolveFormat(
   opts: Record<string, unknown>,

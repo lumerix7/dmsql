@@ -116,6 +116,7 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'connect':
     case 'g':
     case 'gx':
+    case 'gexec':
     case 'p':
     case 'r':
     case 'reset':
@@ -157,15 +158,18 @@ function helpText(): string {
     'REPL-only:',
     '  \\g [file]         execute query buffer (optionally to file)',
     '  \\gx              execute query buffer with expanded output',
+    '  \\gexec            run each cell of the query result as SQL',
     '  \\p / \\r          show / reset the query buffer',
     '  \\o [file]         redirect query results to file (no arg: back to stdout)',
     '  \\watch [sec]      re-run last query every sec (Ctrl-C to stop)',
     '  \\timing [on|off]  toggle execution timing',
     '  \\x [on|off]       expanded display (one column per line)',
-    '  \\pset key [val]   set print option (format|null|fieldsep|border|expanded|tuples_only)',
+    '  \\pset key [val]   set print option (format|null|fieldsep|border|expanded|tuples_only|pager)',
     '  \\c <alias>        switch named connection',
     '  \\i <file>         run script file',
     '  \\e                edit in external editor then run',
+    'Conditionals (scripts & REPL):',
+    '  \\if EXPR / \\elif EXPR / \\else / \\endif   conditional blocks (EXPR: on|off|1|0, vars interpolated)',
     'Variables:',
     '  \\set [name [val]] set/list psql-style variable (\\set alone lists all)',
     '  \\unset name       remove variable',

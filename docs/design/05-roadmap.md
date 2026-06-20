@@ -54,3 +54,5 @@
 - [x] 对象内省: `\ds` `\sf` `\sv` `\dt+` `\dtS` (CLOB 定义按需经 `fetchInfo` 转字符串, 仅 `\sv`/`\sf`)
 - [x] `.dmsqlrc` 启动脚本 (对齐 `.psqlrc`, 支持 `$DMSQLRC` 覆盖)
 - [x] `\d <pat>` 多区块增强 + 通配 (对齐 psql) : 解析匹配的表/视图, 逐个输出 列 + Indexes + Primary key + Foreign-key + Check (空区块跳过, `src/meta/describe.ts`)
+- [x] 脚本流程控制: `\if`/`\elif`/`\else`/`\endif` 条件块 (两路通用, `src/core/cond.ts`) ; `\gexec` 把结果每格当 SQL 执行 (REPL-only, 同 `\g` 家族)
+- [x] `format=wrapped` (超宽列折行, 对齐 psql `\pset format wrapped`) : 收窄最宽列至目标宽度 (`\pset columns` / `-P columns` / 终端宽), 续行末尾 `+` 标记 (`render/table.ts` `renderWrapped`)
