@@ -3,7 +3,7 @@
  *
  * 优先级（高 → 低）：CLI flag > 命名 service(-C) > 环境变量(DM*) > 配置文件 defaultService
  *
- * 配置文件（cosmiconfig，模块名 dm；对齐 libpq 命名）结构：
+ * 全局配置文件（~/.config/dmsql/config.{yaml,yml,json}，对齐 libpq pg_service.conf）结构：
  *   {
  *     "defaultService": "local",
  *     "services": {
@@ -14,7 +14,8 @@
 
 import os from 'os';
 import path from 'path';
-import { cosmiconfig } from 'cosmiconfig';
+import { readFileSync } from 'fs';
+import { parse as parseYaml } from 'yaml';
 import type { ConnectionParams } from '../core/types';
 
 interface Service {
@@ -51,26 +52,21 @@ export class ConfigManager {
   private fileConfig: FileConfig = {};
 
   /**
-   * 加载配置：优先项目级（cosmiconfig 从 cwd 向上找 .dmrc / dm.config.*），
-   * 找不到时回退全局 $XDG_CONFIG_HOME/dmsql/config.{yaml,yml,json}（优先 YAML）。
+   * 加载全局配置：$XDG_CONFIG_HOME/dmsql/config.{yaml,yml,json}（优先 YAML）。
+   * 不做项目级向上查找（对齐 psql：连接 services 只走全局 pg_service.conf 一处）。
+   * `.dmsqlrc` 留给将来的启动脚本（对齐 .psqlrc），不在此处处理。
    */
   async load(): Promise<void> {
-    const explorer = cosmiconfig('dm');
-    const found = await explorer.search();
-    if (found?.config) {
-      this.fileConfig = found.config as FileConfig;
-      return;
-    }
-    // 全局回退：cosmiconfig.load 按扩展名解析（yaml/json 均支持），逐个尝试
     for (const file of globalConfigCandidates()) {
       try {
-        const r = await explorer.load(file);
-        if (r?.config) {
-          this.fileConfig = r.config as FileConfig;
+        const raw = readFileSync(file, 'utf8');
+        const parsed = file.endsWith('.json') ? JSON.parse(raw) : parseYaml(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          this.fileConfig = parsed as FileConfig;
           return;
         }
       } catch {
-        // 文件不存在或解析失败 → 尝试下一个
+        // 文件不存在或解析失败 → 尝试下一个候选
       }
     }
     this.fileConfig = {};

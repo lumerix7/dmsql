@@ -52,19 +52,18 @@ dmsql -c "select * from v\$version"     # 或: 转义 $
 
 ## 连接配置
 
-优先级: CLI flag > 命名 service(`-C`) > 环境变量 > 配置文件 `defaultService`.
+连接参数优先级 (高 → 低, 与 psql/libpq 一致): CLI flag (`-h`/`-p`/`-U`/`-d`/`-S`) > 配置文件 service (`-C` 选中的或 `defaultService`) > `DM*` 环境变量 > 内置默认. 配置文件覆盖环境变量, 命令行覆盖一切; 各字段独立解析.
 
 环境变量: `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMDATABASE` `DMSCHEMA`.
 
-**密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > `DMPASSWORD`
-环境变量 > 配置文件 > `~/.dmpass` 文件 >  (TTY 下) 提示输入; `-w` 表示从不提示.
+**密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
 
 `~/.dmpass` (对齐 psql `.pgpass`) : 每行 `host:port:database:user:password`, 字段可用 `*`
 通配, `\:` `\\` 转义, `#` 注释. 文件须 `chmod 600` (否则被忽略) . 可用 `DMPASSFILE` 改路径.
 
-配置文件查找顺序: 先项目级 (cosmiconfig 从当前目录向上找 `.dmrc.yaml` / `.dmrc.json` /
-`dm.config.js` 等) , 找不到时回退全局 `~/.config/dmsql/config.{yaml,yml,json}` (**优先 YAML**,
-`install.sh` 默认生成 `config.yaml`) .
+配置文件: 仅全局 `~/.config/dmsql/config.{yaml,yml,json}` (**优先 YAML**, `install.sh` 默认生成
+`config.yaml`; 对齐 psql 的全局 `pg_service.conf`, 不做项目级向上查找) . 按项目覆盖请用 `-C`
+service / `DM*` 环境变量 / direnv. `.dmsqlrc` 留待将来做 `.psqlrc` 式启动脚本, 当前不读取.
 
 **支持的参数** (命名对齐 libpq/psql) : `defaultService` (不带 `-C` 时使用的 service 名) +
 `services.<name>` 下的 `host` / `port` / `user` / `password`(可选, 建议改用 DMPASSWORD 或 .dmpass) /

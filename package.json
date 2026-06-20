@@ -44,8 +44,8 @@
   "dependencies": {
     "chalk": "^5.6.2",
     "commander": "^15.0.0",
-    "cosmiconfig": "^9.0.2",
-    "dmdb": "^1.0.49630"
+    "dmdb": "^1.0.49630",
+    "yaml": "^2.9.0"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",

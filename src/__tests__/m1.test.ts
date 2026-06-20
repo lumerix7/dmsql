@@ -116,6 +116,43 @@ describe('render aligned', () => {
     expect(text).not.toContain('rows)');
     expect(text).not.toContain('NAME');
   });
+
+  it('border=1 分隔线 + 与表头 | 严格同列（修首列多一个 - 的 off-by-one）', async () => {
+    const c: ColumnMeta[] = [{ name: 'Name' }, { name: 'Status' }];
+    const text = await capture((out) =>
+      renderAligned(
+        c,
+        gen([
+          { Name: 'JK_MICROAPPS', Status: 'OPEN' },
+          { Name: 'SYS', Status: 'EXPIRED' },
+        ]),
+        baseOpts,
+        out
+      )
+    );
+    const lines = text.split('\n');
+    const header = lines[0];
+    const rule = lines[1];
+    // 首段 = 列宽 + 1（border=1 首列无外框，只有内侧 1 个空格）；w0=12 → 13 个 '-'
+    expect(rule).toBe('-------------+--------');
+    // '+' 必须落在表头 '|' 同一列
+    expect(rule.indexOf('+')).toBe(header.indexOf('|'));
+  });
+
+  it('border=2 外框拐角仍与 | 同列（回归保护）', async () => {
+    const text = await capture((out) =>
+      renderAligned(
+        cols,
+        gen([{ ID: 1, NAME: 'ab' }, { ID: 22, NAME: 'cd' }]),
+        { ...baseOpts, border: 2 },
+        out
+      )
+    );
+    const lines = text.split('\n');
+    expect(lines[0]).toBe('+----+------+'); // 顶框
+    expect(lines[1]).toBe('| ID | NAME |'); // 表头
+    expect(lines[2]).toBe('+----+------+'); // 中线
+  });
 });
 
 describe('render unaligned / csv / json', () => {

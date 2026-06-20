@@ -89,7 +89,14 @@ export async function renderAligned(
 
   // 横向分隔线；pos 决定 border 2 的拐角（top/mid/bottom）
   const ruleLine = (pos: 'top' | 'mid' | 'bottom'): string => {
-    const segs = widths.map((w) => t.h.repeat(w + (b === 0 ? 0 : 2)));
+    const last = widths.length - 1;
+    const segs = widths.map((w, i) => {
+      // 每列横线长度 = 列宽 + 两侧 padding 空格数。
+      // border=2：外框 '|' 两侧各 1 空格 → 恒为 2。
+      // border=1：' | ' 的左半空格归左列、右半归右列；首尾列无外框故只有内侧 1 个（单列则为 0）。
+      const pad = b === 2 ? 2 : (i > 0 ? 1 : 0) + (i < last ? 1 : 0);
+      return t.h.repeat(w + pad);
+    });
     if (b === 2) {
       const c = t.corners[pos];
       return c.l + segs.join(c.m) + c.r;
