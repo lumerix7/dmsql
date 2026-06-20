@@ -29,7 +29,7 @@
 - [x] 有状态元命令: `\timing` / `\x` / `\pset` (`repl/pset.ts`) / `\c` 切换连接 / `\i` 脚本 / `\e` 外部编辑器
 - [x] `~/.dm_history` 历史持久化
 - [x] cli: 无输入且 TTY 时进入 REPL
-- [ ] REPL 内分页 (pager 与 readline 协作, 留待)
+- [x] REPL 内分页 (pager 与 readline 协作: 渲染到临时文件再交 `$PAGER`, 见 `repl/shell.ts`)
 - [x] `\set` / `\unset` 变量系统 (`:var` lexer-aware 插值, 见 `core/vars.ts`; M5-a)
 
 ## M4 -- 增强 (当前)
@@ -43,7 +43,7 @@
 - [x] SEA 单文件可执行打包脚本 (`scripts/build-sea.mjs`, 实验性, 本机构建)
 - [ ] 迁移命令 (封装 DM 的 dexp/dimp 导入导出) -- 体量大, 依赖外部工具与实库, 单列后续里程碑
 - [x] `\set` 变量系统 (M5-a, `core/vars.ts`: `:name`/`:'name'`/`:"name"` 插值 + 自动变量)
-- [ ] REPL 内分页 (pager 与 readline 协作)
+- [x] REPL 内分页 (pager 与 readline 协作, 见 M3)
 
 ## M5 -- 脚本能力 (对齐 psql)
 

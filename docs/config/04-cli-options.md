@@ -89,10 +89,11 @@ schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位
 | `border`      | `0\|1\|2`                            | `1`       | 边框: 0 无 / 1 内分隔 / 2 外框 |
 | `linestyle`   | `ascii\|unicode`                     | `ascii`   | `unicode` 用 `─ │ ┼` 制表符 |
 | `expanded`    | `on\|off` (简写 `x`)                 | `off`     | 扩展显示: 每列一行 |
-| `pager`       | `on\|off`                            | `on`      | **仅 `-P` 支持** (非交互) ; REPL `\pset` 不支持 |
+| `pager`       | `on\|off`                            | `on`      | 结果接入 `$PAGER` (默认 `less -FSRX`) ; `-P` (非交互) 与 REPL `\pset pager` 均支持 |
 
-> 注意支持集差异: `-P` (非交互) 支持全部 8 项; REPL `\pset` 支持
-> `format\|null\|fieldsep\|tuples_only\|border\|linestyle\|expanded`, **不含 `pager`**.
-> 源码: CLI 在 [`src/cli.ts`](../../src/cli.ts), REPL 在 [`src/repl/pset.ts`](../../src/repl/pset.ts).
+> `-P` (非交互) 与 REPL `\pset` 现已支持全部 8 项 (含 `pager`) . REPL 内分页: 结果先渲染到临时文件再交
+> `$PAGER` 打开 (文件作参数, 键盘归 pager, 不与 readline 抢 stdin; 同步执行, 与 `\e`/`\!` 一致) ;
+> `less -F` 内容不足一屏直出, `-X` 不清屏. `\o` 重定向与 `\watch` 期间不分页.
+> 源码: CLI 在 [`src/cli.ts`](../../src/cli.ts), REPL `\pset` 在 [`src/repl/pset.ts`](../../src/repl/pset.ts), 分页在 [`src/repl/shell.ts`](../../src/repl/shell.ts).
 
 布尔项 (`tuples_only`/`expanded`/`pager`) : `on|true|1|yes` (大小写不敏感) 视为开, 其余视为关.

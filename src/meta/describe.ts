@@ -64,8 +64,10 @@ export async function renderDescribe(
       });
     }
   }
+  // 写文件 (\o) 时关色, 避免 ANSI 码进文件; 经 pager 的临时文件仍是彩色 (color 已为真)
+  const paint = (s: string): string => (render.color ? chalk.gray(s) : s);
   if (rels.length === 0) {
-    out.write(chalk.gray(`Did not find any relation named "${spec.owner}.${spec.name}".\n`));
+    out.write(paint(`Did not find any relation named "${spec.owner}.${spec.name}".\n`));
     return;
   }
 
@@ -85,8 +87,10 @@ async function renderOne(
   autoCommit: boolean,
   echoSql?: (sql: string) => void
 ): Promise<void> {
+  // 写文件 (\o) 时关色 (render.color 已为 false) , 避免装饰文字带 ANSI 码进文件
+  const paint = (s: string): string => (render.color ? chalk.gray(s) : s);
   const label = rel.type === 'VIEW' ? 'View' : 'Table';
-  out.write(chalk.gray(`${label} "${rel.owner}.${rel.name}"\n`));
+  out.write(paint(`${label} "${rel.owner}.${rel.name}"\n`));
   const sections = sectionsFor(rel.owner, rel.name, verbose);
   for (let idx = 0; idx < sections.length; idx++) {
     // 视图无索引/约束, 跳过列以外的区块 (省去无谓查询)
@@ -98,7 +102,7 @@ async function renderOne(
     const rows: Row[] = [];
     for await (const row of result.rows) rows.push(row);
     if (rows.length === 0) continue; // 空区块跳过 (列区块此时必非空: 关系已解析存在)
-    if (sec.title) out.write(chalk.gray(`\n${sec.title}:\n`));
+    if (sec.title) out.write(paint(`\n${sec.title}:\n`));
     await renderResult({ kind: 'query', columns: result.columns, rows: toGen(rows) }, render, out);
   }
 }

@@ -107,6 +107,9 @@ local=# \q
 `~/.dm_history` 历史, `\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
 REPL 内输入不经 shell, `v$` 视图天然免疫 `$` 展开问题.
 
+结果分页 (对齐 psql): 默认开, 接入 `$PAGER` (默认 `less -FSRX`, 不足一屏直出, 不清屏);
+`\pset pager off` 关闭. `\o` 重定向与 `\watch` 期间不分页.
+
 PL/SQL 块 (匿名 `BEGIN`/`DECLARE`, 或 `CREATE [OR REPLACE] PROCEDURE`/`FUNCTION`/`PACKAGE`/`TRIGGER`/`TYPE`)
 内部的 `;` 不作语句终止, 以**独占一行的 `/`** 终止 (对齐 DM disql / sqlplus); `-c`/`-f`/管道同理:
 

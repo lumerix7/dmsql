@@ -61,11 +61,40 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let label = deps.label;
   let render = deps.render;
   let timing = false;
+  let pagerOn = true; // \pset pager: 结果接入 $PAGER (默认 less -FSRX), 对齐 psql
   // \o 重定向的查询输出流 (null = stdout) ; lastSql 供 \watch / \g 空缓冲复用
   let queryOutStream: fs.WriteStream | null = null;
   let lastSql = '';
   let watching = false; // \watch 进行中: 忽略 line 事件, 靠 rl 'SIGINT' 退出
   const qout = (): NodeJS.WritableStream => queryOutStream ?? process.stdout;
+
+  /**
+   * 把一次渲染接入分页器: 仅当输出是终端, pager 开启, 且不在 \watch 中时,
+   * 先渲染到临时文件再用 $PAGER 打开 (文件作参数, 键盘留给 pager, 不与 readline 抢 stdin;
+   * 同步 spawn, 与 \e/\! 一致) ; 否则直接渲染到 target.
+   */
+  const paged = async (
+    doRender: (o: NodeJS.WritableStream) => Promise<unknown>,
+    target: NodeJS.WritableStream
+  ): Promise<void> => {
+    if (target !== process.stdout || !process.stdout.isTTY || !pagerOn || watching) {
+      await doRender(target);
+      return;
+    }
+    const tmp = path.join(os.tmpdir(), `dmsql-page-${process.pid}.txt`);
+    const ws = fs.createWriteStream(tmp);
+    try {
+      await doRender(ws);
+      await new Promise<void>((r) => ws.end(() => r()));
+      runPager(tmp);
+    } finally {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        /* 忽略清理失败 */
+      }
+    }
+  };
   // 提示符角色字符: 超管 (SYSDBA) 用 '#', 普通用户用 '>' (对齐 psql)
   let promptChar: '>' | '#' = isSuperuser(params.user) ? '#' : '>';
 
@@ -218,9 +247,15 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       const start = Date.now();
       const result = await runStatement(conn, interp);
       const out = execOpts.out ?? qout(); // \o 重定向 / \g 一次性文件
-      const r = execOpts.expanded ? { ...render, expanded: true } : render; // \gx 一次性扩展
+      // 写文件 (\o / \g file) 时关色, 避免 ANSI 码进文件; 走 stdout (可能经 pager) 保留色
+      const toFile = out !== process.stdout;
+      const r: RenderOptions = {
+        ...render,
+        ...(execOpts.expanded ? { expanded: true } : {}), // \gx 一次性扩展
+        ...(toFile ? { color: false } : {}),
+      };
       if (result.kind === 'query') {
-        await renderResult(result, r, out);
+        await paged((o) => renderResult(result, r, o), out);
       } else {
         process.stdout.write(chalk.gray(`${result.rowsAffected} row(s) affected\n`));
       }
@@ -324,6 +359,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           // \x [on|off]  或  \pset key [val]
           const key = cmd === 'x' ? 'expanded' : parts[1] ?? '';
           const val = cmd === 'x' ? parts[1] : parts[2];
+          // pager 不是 RenderOption, REPL 本地状态, 单独处理 (对齐 psql \pset pager)
+          if (key.toLowerCase() === 'pager') {
+            pagerOn = val === undefined ? !pagerOn : /^(on|true|1|yes)$/i.test(val);
+            process.stdout.write(chalk.gray(`pager: ${pagerOn ? 'on' : 'off'}\n`));
+            return false;
+          }
           const r = applyPset(render, key, val);
           render = r.render;
           process.stdout.write(chalk.gray(r.message + '\n'));
@@ -361,19 +402,19 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
             return false;
           }
           const echoHidden = varIsOn(vars.get('ECHO_HIDDEN'));
-          // \d <table>: 多区块表结构 (列 + 索引 + 约束) , 受 \o 影响
+          // 写文件 (\o) 时关色, 避免 ANSI 码进文件; 走 stdout (可能经 pager) 保留色
+          const rr: RenderOptions = qout() !== process.stdout ? { ...render, color: false } : render;
+          // \d <table>: 多区块表结构 (列 + 索引 + 约束) , 受 \o 影响, 接入分页
           if (r.type === 'describe') {
             await ensureOpen();
-            await renderDescribe(
-              conn,
-              { owner: r.owner, name: r.name, verbose: r.verbose },
-              render,
-              qout(),
-              {
-                echoSql: echoHidden
-                  ? (sql) => process.stderr.write(chalk.gray(sql + '\n'))
-                  : undefined,
-              }
+            await paged(
+              (o) =>
+                renderDescribe(conn, { owner: r.owner, name: r.name, verbose: r.verbose }, rr, o, {
+                  echoSql: echoHidden
+                    ? (sql) => process.stderr.write(chalk.gray(sql + '\n'))
+                    : undefined,
+                }),
+              qout()
             );
             return false;
           }
@@ -384,17 +425,19 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           await ensureOpen();
           const result = await runStatement(conn, r.sql, [], undefined, true, r.type === 'source');
           if (r.type === 'source') {
-            // \sf / \sv: 单列文本逐行原样输出 (受 \o 影响)
+            // \sf / \sv: 单列文本逐行原样输出 (受 \o 影响, 接入分页)
             if (result.kind === 'query') {
-              let any = false;
-              for await (const row of result.rows) {
-                qout().write(String(Object.values(row)[0] ?? ''));
-                any = true;
-              }
-              qout().write(any ? '\n' : '-- not found\n');
+              await paged(async (o) => {
+                let any = false;
+                for await (const row of result.rows) {
+                  o.write(String(Object.values(row)[0] ?? ''));
+                  any = true;
+                }
+                o.write(any ? '\n' : '-- not found\n');
+              }, qout());
             }
           } else if (result.kind === 'query') {
-            await renderResult(result, render, qout());
+            await paged((o) => renderResult(result, rr, o), qout());
           }
           return false;
         }
@@ -606,6 +649,26 @@ function openOutFile(p: string): Promise<fs.WriteStream> {
       resolve(ws);
     });
   });
+}
+
+/**
+ * 用 $PAGER (默认 less -FSRX) 同步打开一个文件. 文件作命令行参数, pager 自己从 /dev/tty
+ * 读键盘, 不与 readline 抢 process.stdin; 同步执行期间 node 不读 stdin, 与 \e/\! 一致.
+ * less -F 内容不足一屏时直出, -X 不清屏 (留在滚动历史) .
+ */
+function runPager(file: string): void {
+  const cmdline = (process.env.PAGER && process.env.PAGER.trim()) || 'less -FSRX';
+  const [cmd, ...args] = cmdline.split(/\s+/);
+  try {
+    spawnSync(cmd, [...args, file], { stdio: 'inherit' });
+  } catch {
+    // pager 不可用时回退: 直接把文件内容打到 stdout
+    try {
+      process.stdout.write(fs.readFileSync(file));
+    } catch {
+      /* 忽略 */
+    }
+  }
 }
 
 /** 结束并关闭写流, 等到真正 close (出错的流也会 close) , 已关闭则直接返回.  */
