@@ -41,6 +41,8 @@ schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位
 | `-v, --variable <name=value>` | 设变量 (同 `\set`), 可重复; `--set` 为别名; 脚本里用 `:name` 引用 |
 | `-e, --echo-queries`          | 回显发往服务器的 SQL (置 `ECHO=queries`) |
 | `-E, --echo-hidden`           | 回显反斜杠命令生成的字典 SQL (置 `ECHO_HIDDEN=on`) |
+| `-l, --list`                  | 列 schema (DM 无独立 database; 等价 `\dn`) 后退出; 尊重 `-P`/`--csv` 等输出格式 |
+| `--list-services`             | 列配置文件里的 service (不连库/不需密码) 后退出 (dmsql 特有) |
 | (管道)                        | 无 `-c/-f` 且 stdin 非 TTY 时从 stdin 读 |
 | 无输入 + TTY                  | 进入交互式 REPL |
 

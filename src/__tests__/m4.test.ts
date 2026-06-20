@@ -140,6 +140,18 @@ describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', ()
     expect(cm.resolveConnection({}).host).toBe('h');
   });
 
+  it('defaultServiceName 返回配置的默认 service', async () => {
+    fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, 'dmsql', 'config.json'),
+      JSON.stringify({ defaultService: 'local', services: { local: { host: 'h' }, prod: { host: 'p' } } })
+    );
+    const cm = new ConfigManager();
+    await cm.load();
+    expect(cm.defaultServiceName()).toBe('local');
+    expect(cm.serviceNames()).toEqual(['local', 'prod']);
+  });
+
   it('YAML 与 JSON 并存时 YAML 优先', async () => {
     fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
     fs.writeFileSync(path.join(tmp, 'dmsql', 'config.json'), JSON.stringify({ defaultService: 'j' }));

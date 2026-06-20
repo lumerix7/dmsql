@@ -82,6 +82,11 @@ export class ConfigManager {
     return Object.keys(this.fileConfig.services ?? {});
   }
 
+  /** 配置文件里的 defaultService 名 (不带 -C 时使用) ; 未设则 undefined */
+  defaultServiceName(): string | undefined {
+    return this.fileConfig.defaultService;
+  }
+
   /**
    * 配置文件 history.size (非负整数有效; `0` = 不留历史) .
    * 缺省 / 非法 (负/小数/非数) → undefined, 交由 REPL 回退默认 500 (对齐 psql HISTSIZE) .

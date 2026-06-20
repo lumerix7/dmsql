@@ -36,6 +36,8 @@ dmsql -C prod -c "..."                            # 使用命名 service
 dmsql -c "select * from t" -o out.csv --csv -t    # 导出 CSV (无表头)
 dmsql myschema -c "select 1"                      # 位置参数 [SCHEMA [USERNAME]] (等价 --schema/-U)
 dmsql myschema SYSDBA -c "select 1"               # --schema/-U flag 优先于位置参数
+dmsql -C prod -l                                  # 列 schema 后退出 (DM 无独立 database, 等价 \dn)
+dmsql --list-services                             # 列配置里的 service 后退出 (不连库, dmsql 特有)
 ```
 
 ### ⚠️ V$ 动态视图与 `$`

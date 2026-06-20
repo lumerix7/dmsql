@@ -29,6 +29,8 @@
 | `-v, --variable NAME=VAL`  | `-v, --variable` / `--set` | 设变量 (同 `\set`), `:name` 引用; 含控制变量 ON_ERROR_STOP / ECHO / ECHO_HIDDEN |
 | `-e, --echo-queries`       | `-e, --echo-queries`       | 回显发往服务器的 SQL (置 `ECHO=queries`)  |
 | `-E, --echo-hidden`        | `-E, --echo-hidden`        | 回显反斜杠命令生成的字典 SQL (置 `ECHO_HIDDEN`) |
+| `-l, --list`               | `-l, --list`               | 列 schema 后退出 (DM 无独立 database, 等价 `\dn`) |
+| `service=` 无对应          | `--list-services`          | 列配置文件里的 service 后退出 (dmsql 特有) |
 
 > 错误处理对齐 psql: **默认出错继续** (退出码仍为 1); `-v ON_ERROR_STOP=on` 或 `-1` 时首错即停. 回显走 stderr, 保持 stdout 只有数据.
 

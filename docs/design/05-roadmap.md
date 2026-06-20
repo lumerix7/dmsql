@@ -57,3 +57,4 @@
 - [x] 脚本流程控制: `\if`/`\elif`/`\else`/`\endif` 条件块 (两路通用, `src/core/cond.ts`) ; `\gexec` 把结果每格当 SQL 执行 (REPL-only, 同 `\g` 家族)
 - [x] `format=wrapped` (超宽列折行, 对齐 psql `\pset format wrapped`) : 收窄最宽列至目标宽度 (`\pset columns` / `-P columns` / 终端宽), 续行末尾 `+` 标记 (`render/table.ts` `renderWrapped`)
 - [x] 小功能打磨: Tab 补全 (`\pset` 键/值, `\x` 值, `\d*`/`\sv`/`\sf` 后补表名) ; `\x auto` (超宽自动转扩展) ; `\copy` 支持 `null`/`delimiter` ; `\password` (隐藏输入改密, 不进历史)
+- [x] `-l`/`--list` 列 schema 后退出 (等价 `\dn`, 尊重输出格式) ; `--list-services` 列配置 service 后退出 (不连库, dmsql 特有)

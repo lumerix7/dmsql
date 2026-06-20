@@ -96,6 +96,16 @@ program
     new Option('--verbose', 'verbose error output').default(false).helpGroup('General options')
   )
   .addOption(
+    new Option('-l, --list', 'list schemas (DM has no separate database), then exit')
+      .default(false)
+      .helpGroup('General options')
+  )
+  .addOption(
+    new Option('--list-services', 'list configured services from config, then exit')
+      .default(false)
+      .helpGroup('General options')
+  )
+  .addOption(
     new Option('-v, --variable <name=value>', 'set a variable (like \\set), repeatable')
       .argParser(collect)
       .default([])
@@ -178,6 +188,28 @@ Notes:
     const config = new ConfigManager();
     await config.load();
 
+    // --list-services: 列配置里的 service (不连库/不要密码) , 然后退出 (dmsql 特有)
+    if (opts.listServices) {
+      const names = config.serviceNames();
+      if (names.length === 0) {
+        process.stdout.write('No services configured in ~/.config/dmsql/config.{yaml,yml,json}\n');
+      } else {
+        const def = config.defaultServiceName();
+        const rows = names.map((n) => {
+          const p = config.resolveConnection({ service: n });
+          return [n + (n === def ? ' *' : ''), `${p.host}:${p.port}`, p.user, p.schema ?? ''];
+        });
+        const head = ['Service', 'Host', 'User', 'Schema'];
+        const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+        const fmt = (cells: string[]): string => cells.map((c, i) => c.padEnd(w[i])).join('  ');
+        process.stdout.write(fmt(head) + '\n');
+        process.stdout.write(w.map((n) => '-'.repeat(n)).join('  ') + '\n');
+        for (const r of rows) process.stdout.write(fmt(r) + '\n');
+        if (def) process.stdout.write(`\n* default service (used without -C)\n`);
+      }
+      process.exit(0);
+    }
+
     // psql 兼容: -d/--database 在 DM 没有"独立库"语义, 告警并归并到 schema
     if (opts.database !== undefined) {
       process.stderr.write(
@@ -254,7 +286,11 @@ Notes:
         process.exit(1);
       }
     }
-    if (sources.length === 0 && !process.stdin.isTTY) {
+    // -l/--list: 列 schema 后退出 (DM 无独立 database; 等价 \dn) ; 覆盖其它来源, 对齐 psql -l
+    if (opts.list) {
+      sources.length = 0;
+      sources.push('\\dn');
+    } else if (sources.length === 0 && !process.stdin.isTTY) {
       const piped = await readStdin();
       if (piped.trim()) sources.push(piped);
     }
