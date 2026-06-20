@@ -8,9 +8,9 @@
 
 | flag                      | 说明 |
 |---------------------------|------|
-| `-h, --host <host>`       | 主机 |
-| `-p, --port <port>`       | 端口 (1-65535) |
-| `-U, --username <user>`   | 用户名 |
+| `-h, --host <host>`       | 主机 (内置默认 `127.0.0.1`) |
+| `-p, --port <port>`       | 端口 1-65535 (内置默认 `5236`) |
+| `-U, --username <user>`   | 用户名 (内置默认 `SYSDBA`) |
 | `--schema <schema>`       | 要连接的 schema; DM 无独立 database |
 | `-d, --database <schema>` | psql 兼容别名; **告警**并映射到 `--schema` |
 | `-C, --service <name>`    | 用配置文件的命名 service; 对齐 `pg_service.conf` |

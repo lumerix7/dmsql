@@ -49,11 +49,21 @@ program
   .argument('[schema]', 'schema name (shorthand for --schema)')
   .argument('[username]', 'user name (shorthand for -U)')
   // Connection options
-  .addOption(new Option('-h, --host <host>', 'database host').helpGroup('Connection options'))
   .addOption(
-    new Option('-p, --port <port>', 'database port').argParser(parsePort).helpGroup('Connection options')
+    new Option('-h, --host <host>', 'database host (built-in default 127.0.0.1)').helpGroup(
+      'Connection options'
+    )
   )
-  .addOption(new Option('-U, --username <user>', 'user name').helpGroup('Connection options'))
+  .addOption(
+    new Option('-p, --port <port>', 'database port 1-65535 (built-in default 5236)')
+      .argParser(parsePort)
+      .helpGroup('Connection options')
+  )
+  .addOption(
+    new Option('-U, --username <user>', 'user name (built-in default SYSDBA)').helpGroup(
+      'Connection options'
+    )
+  )
   .addOption(new Option('-W, --password', 'force password prompt').helpGroup('Connection options'))
   .addOption(
     new Option('-w, --no-password', 'never prompt for password').helpGroup('Connection options')
@@ -91,9 +101,15 @@ program
       .default(false)
       .helpGroup('General options')
   )
-  .addOption(new Option('-q, --quiet', 'quiet mode').default(false).helpGroup('General options'))
   .addOption(
-    new Option('--verbose', 'verbose error output').default(false).helpGroup('General options')
+    new Option('-q, --quiet', 'quiet mode (suppress status notices like "N row(s) affected")')
+      .default(false)
+      .helpGroup('General options')
+  )
+  .addOption(
+    new Option('--verbose', 'verbose error output (show errCode and stack trace)')
+      .default(false)
+      .helpGroup('General options')
   )
   .addOption(
     new Option('-l, --list', 'list schemas (DM has no separate database), then exit')
@@ -128,7 +144,11 @@ program
       .helpGroup('General options')
   )
   // Output format options
-  .addOption(new Option('-A, --no-align', 'unaligned output').helpGroup('Output format options'))
+  .addOption(
+    new Option('-A, --no-align', 'unaligned output (= -P format=unaligned)').helpGroup(
+      'Output format options'
+    )
+  )
   .addOption(
     new Option('-t, --tuples-only', 'print rows only (no header/footer)')
       .default(false)
@@ -139,7 +159,11 @@ program
       .default('|')
       .helpGroup('Output format options')
   )
-  .addOption(new Option('--csv', 'CSV output').default(false).helpGroup('Output format options'))
+  .addOption(
+    new Option('--csv', 'CSV output (= -P format=csv)')
+      .default(false)
+      .helpGroup('Output format options')
+  )
   .addOption(
     new Option(
       '-P, --pset <assignment>',

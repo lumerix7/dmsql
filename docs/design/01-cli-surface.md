@@ -6,9 +6,9 @@
 
 | psql                     | dmsql                             | 说明 |
 |--------------------------|-----------------------------------|------|
-| `-h, --host`             | `-h, --host`                      | 主机 |
-| `-p, --port`             | `-p, --port`                      | 端口 |
-| `-U, --username`         | `-U, --username`                  | 用户名 |
+| `-h, --host`             | `-h, --host`                      | 主机 (内置默认 `127.0.0.1`) |
+| `-p, --port`             | `-p, --port`                      | 端口 1-65535 (内置默认 `5236`) |
+| `-U, --username`         | `-U, --username`                  | 用户名 (内置默认 `SYSDBA`) |
 | `-W, --password`         | `-W, --password`                  | 强制提示输入密码 (psql 风格: 不在命令行传明文密码)  |
 | `-w, --no-password`      | `-w, --no-password`               | 从不提示输入密码 |
 | `-d, --dbname`           | `--schema`                        | DM 无独立 database, 故用 `--schema` 指定要连接的 schema |
@@ -43,7 +43,7 @@
 | `-t, --tuples-only`         | `-t, --tuples-only`         | 只输出数据行, 无表头/页脚 |
 | `-F, --field-separator <s>` | `-F, --field-separator <s>` | 非对齐模式字段分隔符 (默认 `\|`)  |
 | `--csv`                     | `--csv`                     | CSV 输出 |
-| `-P, --pset key=val`        | `-P, --pset key=val`        | 输出参数, 可重复. 支持 `format` / `null` / `fieldsep` / `tuples_only` / `border` / `linestyle` / `expanded` / `pager` (详见 [04-cli-options](../config/04-cli-options.md)) |
+| `-P, --pset key=val`        | `-P, --pset key=val`        | 输出参数, 可重复. 支持 `format` / `columns` / `null` / `fieldsep` / `tuples_only` / `border` / `linestyle` / `expanded` / `pager` (详见 [04-cli-options](../config/04-cli-options.md)) |
 | `-o, --output <file>`       | `-o, --output <file>`       | 结果写文件 |
 | `-q, --quiet`               | `-q, --quiet`               | 静默 (不打印"行受影响"等提示)  |
 | -                           | `--verbose`                 | 打印 errCode, stack 等调试信息 (本工具扩展)  |

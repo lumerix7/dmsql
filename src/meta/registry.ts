@@ -182,7 +182,8 @@ function helpText(): string {
     '  \\i <file>         run script file',
     '  \\e                edit in external editor then run',
     'Conditionals (scripts & REPL):',
-    '  \\if EXPR / \\elif EXPR / \\else / \\endif   conditional blocks (EXPR: on|off|1|0, vars interpolated)',
+    '  \\if EXPR / \\elif EXPR / \\else / \\endif   conditional blocks',
+    '      EXPR true = on|true|1|yes (else false); :name vars interpolated first',
     'Variables:',
     '  \\set [name [val]] set/list psql-style variable (\\set alone lists all)',
     '  \\unset name       remove variable',
@@ -192,5 +193,6 @@ function helpText(): string {
     '  auto vars         USER HOST PORT SCHEMA (DBNAME = SCHEMA alias)',
     '  ctrl vars         ON_ERROR_STOP, ECHO=queries|all, ECHO_HIDDEN (set via \\set or -v)',
     '  pat supports schema.name and wildcards * ? (filters by current schema; identifiers matched uppercase)',
+    '  modifiers: + = more detail, S = all schemas incl. system (combine: \\dt+ \\dtS)',
   ].join('\n');
 }
