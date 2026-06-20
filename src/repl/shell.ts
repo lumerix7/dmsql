@@ -4,7 +4,7 @@
  * - 多行累积: SQL 以 ; 结束, 未结束显示续行提示符
  * - 元命令: \d* 走字典查询; \timing \x \pset \set \c \i \e 为有状态/交互命令
  * - Tab 补全: 关键字 + 表名缓存 + 元命令 + 连接别名
- * - 历史: ~/.dm_history
+ * - 历史: ~/.dmsql_history
  */
 
 import readline from 'readline';
@@ -22,7 +22,15 @@ import { renderResult } from '../render';
 import { runMeta } from '../meta/registry';
 import { renderDescribe } from '../meta/describe';
 import { parseCopy, runCopy } from '../meta/copy';
-import { VarStore, interpolate, applySetCommand, varIsOn, echoesQueries } from '../core/vars';
+import {
+  VarStore,
+  interpolate,
+  applySetCommand,
+  varIsOn,
+  echoesQueries,
+  resolveHistSize,
+  DEFAULT_HIST_SIZE,
+} from '../core/vars';
 import { CondStack, isConditional } from '../core/cond';
 import { isClientCommand, runClientCommand } from '../meta/client';
 import { applyPset } from './pset';
@@ -35,7 +43,15 @@ import {
 import type { ConfigManager } from '../config/config-manager';
 import type { ConnectionParams, RenderOptions } from '../core/types';
 
-const HISTORY_FILE = path.join(os.homedir(), '.dm_history');
+const HISTORY_FILE = path.join(os.homedir(), '.dmsql_history');
+
+/**
+ * node readline 的 historySize 创建后不可写 (v24 实测: 赋值被忽略) ,
+ * 无法跟随运行时 `\set HISTSIZE`. 故用 MAX_SAFE_INTEGER 中立化 node 自带裁剪
+ * (historySize 仅作 `>` 比较阈值, 不预分配 - 实测安全) , 实际 stifle 由
+ * stifleHistory() 在 line 钩子按 HISTSIZE 实时执行 (含任意调大场景) .
+ */
+const NODE_HISTORY_NEUTRALIZER = Number.MAX_SAFE_INTEGER;
 
 /** psql 风格的 help 总览 (详细元命令列表见 \?)  */
 const HELP_INTRO = [
@@ -103,6 +119,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   // psql 风格变量 (\set / :var) : 随 REPL 会话存在, 预种自动变量, \c 切换后重种;
   // 再叠加 -v/--variable 等 CLI 预置变量 (覆盖自动变量) .
   const vars = new VarStore(params);
+  // HISTSIZE: 配置 history.size 预种, -v/--set (initialVars) 可覆盖; 运行时 \set 实时生效 (对齐 psql)
+  vars.set('HISTSIZE', String(deps.config.historySize() ?? DEFAULT_HIST_SIZE));
   if (deps.initialVars) {
     for (const [k, v] of Object.entries(deps.initialVars)) vars.set(k, v);
   }
@@ -171,9 +189,9 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     input: process.stdin,
     output: process.stdout,
     completer: makeReadlineCompleter(getSources),
-    historySize: 1000,
+    historySize: NODE_HISTORY_NEUTRALIZER,
   });
-  loadHistory(rl);
+  loadHistory(rl, vars);
   rl.pause(); // 暂停直到 .dmsqlrc 跑完, 再显示首个提示符
 
   printWelcome(deps.clientVersion, serverVersion);
@@ -186,7 +204,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
 
   return await new Promise<number>((resolve) => {
     rl.on('line', async (line) => {
-      if (watching) return; // \watch 期间忽略输入行 (仅 Ctrl-C 经 rl 'SIGINT' 生效)
+      if (watching) return; // \watch 期间忽略输入行 (仅 Ctrl-C 经 rl 'SIGINT' 生效); 也不裁剪历史
       rl.pause();
       try {
         await handleLine(line);
@@ -194,6 +212,9 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         printError(error);
         buffer = '';
       }
+      // node 已把本行记入 history; 在 handleLine 之后按 HISTSIZE 裁剪,
+      // 使同一行的 \set HISTSIZE 即时生效 (无滞后) . 落盘的最终裁剪另由 saveHistory 保证.
+      stifleHistory(rl, resolveHistSize(vars.get('HISTSIZE')));
       // \q 等已在 handleLine 里关闭 readline: 不再 resume/prompt, 避免 use-after-close
       //  (Interface 运行时有 closed, 但 @types/node 未声明, 故断言)
       if ((rl as { closed?: boolean }).closed) return;
@@ -203,7 +224,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     });
 
     rl.on('close', async () => {
-      saveHistory(rl);
+      saveHistory(rl, vars);
       if (queryOutStream) await endStream(queryOutStream);
       await conn.close();
       process.stdout.write('\n');
@@ -751,22 +772,36 @@ function printWelcome(clientVersion: string, serverVersion: string): void {
   );
 }
 
-function loadHistory(rl: readline.Interface): void {
+function loadHistory(rl: readline.Interface, vars: VarStore): void {
   try {
+    const n = resolveHistSize(vars.get('HISTSIZE'));
+    if (n <= 0) return; // HISTSIZE=0: 不留历史 (注意 slice(-0) 会取全量, 必须特判)
     const lines = fs.readFileSync(HISTORY_FILE, 'utf8').split('\n').filter(Boolean);
-    // readline 历史为倒序 (最新在前)
-    (rl as unknown as { history: string[] }).history = lines.reverse();
+    // 文件存为最旧→最新; slice(-n) 留最新 n 条, reverse 成最新在前 (readline 约定, 对齐 psql stifle)
+    (rl as unknown as { history: string[] }).history = lines.slice(-n).reverse();
   } catch {
     // 无历史文件
   }
 }
 
-function saveHistory(rl: readline.Interface): void {
+function saveHistory(rl: readline.Interface, vars: VarStore): void {
   try {
+    const n = resolveHistSize(vars.get('HISTSIZE'));
+    if (n <= 0) {
+      fs.writeFileSync(HISTORY_FILE, ''); // HISTSIZE=0: 清空历史文件 (slice(-0) 会取全量, 必须特判)
+      return;
+    }
     const hist = (rl as unknown as { history: string[] }).history;
-    const lines = [...hist].reverse().slice(-1000).join('\n');
+    // hist 最新在前; reverse→最旧在前, slice(-n) 留最新 n 条落盘 (FIFO 丢最旧)
+    const lines = [...hist].reverse().slice(-n).join('\n');
     fs.writeFileSync(HISTORY_FILE, lines + '\n');
   } catch {
     // 忽略写入失败
   }
+}
+
+/** 内存层 stifle: rl.history 最新在前, 超过 n 则截断尾部 (丢最旧, FIFO, 对齐 psql readline).  */
+function stifleHistory(rl: readline.Interface, n: number): void {
+  const h = (rl as unknown as { history: string[] }).history;
+  if (Array.isArray(h) && h.length > n) h.length = n;
 }

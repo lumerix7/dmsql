@@ -26,6 +26,7 @@
 |------------------|---------------------------|------|
 | `defaultService` | `string`                  | 不带 `-C` 时使用的 service 名 |
 | `services`       | `Record<string, Service>` | 命名 service 字典, 用 `-C <name>` 选择 |
+| `history`        | `History`                 | REPL 历史设置 (见下, 可选) |
 
 `Service` 字段 (全部可选, 命名对齐 libpq/psql) :
 
@@ -34,11 +35,17 @@
 | `host`     | `string` | `127.0.0.1` | 数据库主机 |
 | `port`     | `number` | `5236`      | 端口 |
 | `user`     | `string` | `SYSDBA`    | 用户名 |
-| `password` | `string` | —           | 明文密码 (可选, **不建议写**) |
-| `schema`   | `string` | —           | 要连接的 schema (可选; DM 无独立 database, 故无 `dbname` 字段) |
+| `password` | `string` | -           | 明文密码 (可选, **不建议写**) |
+| `schema`   | `string` | -           | 要连接的 schema (可选; DM 无独立 database, 故无 `dbname` 字段) |
 
 > `password` 写在配置文件里是明文存储. 更安全的做法见
 > [03-passwords.md](03-passwords.md) (`DMPASSWORD` / `~/.dmpass`).
+
+`History` 字段 (可选, 对齐 psql `HISTSIZE`) :
+
+| 字段   | 类型     | 默认  | 说明 |
+|--------|----------|-------|------|
+| `size` | `number` | `500` | REPL 历史保留条数 (非负整数, `0`=不留历史); 亦可 `\set HISTSIZE` / `-v HISTSIZE=` 覆盖, 优先级见下 |
 
 
 ## 解析规则
@@ -47,6 +54,9 @@
 
 - 不提供 `-C` 且 `defaultService` 未配置或其 service 不存在: 该字段回退到环境变量与默认值, **不报错**.
 - `-C <name>` 指定的 service 不存在: **报错** `service "<name>" not found`.
+
+`history.size` 优先级 (高 → 低) : REPL `\set HISTSIZE` > `-v HISTSIZE=` > 配置文件 `history.size` > 内置默认 `500`.
+非法值 (0 / 负 / 非数字) 一律回退 `500`.
 
 
 ## 完整示例
@@ -68,6 +78,10 @@ services:
     port: 5236
     user: APP
     schema: APP
+
+# 可选: REPL 历史保留条数 (默认 500; 对齐 psql HISTSIZE, 亦可 \set HISTSIZE / -v HISTSIZE=)
+history:
+  size: 500
 ```
 
 JSON (`config.json`) :
@@ -82,7 +96,8 @@ JSON (`config.json`) :
       "user": "SYSDBA",
       "schema": ""
     }
-  }
+  },
+  "history": { "size": 500 }
 }
 ```
 

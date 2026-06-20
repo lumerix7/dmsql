@@ -8,6 +8,8 @@ import {
   parseVarAssignment,
   varIsOn,
   echoesQueries,
+  resolveHistSize,
+  DEFAULT_HIST_SIZE,
 } from '../core/vars';
 import { CondStack, isConditional } from '../core/cond';
 import type { ConnectionParams, RenderOptions } from '../core/types';
@@ -598,5 +600,17 @@ describe('脚本能力辅助函数', () => {
     expect(echoesQueries('all')).toBe(true);
     expect(echoesQueries('none')).toBe(false);
     expect(echoesQueries(undefined)).toBe(false);
+  });
+  it('resolveHistSize: 严格十进制正整数, 其余回退默认 500', () => {
+    expect(resolveHistSize('100')).toBe(100);
+    expect(resolveHistSize('1')).toBe(1);
+    expect(resolveHistSize('0')).toBe(0); // 0 = 不留历史 (对齐 psql)
+    expect(resolveHistSize('-5')).toBe(DEFAULT_HIST_SIZE);
+    expect(resolveHistSize('1e3')).toBe(DEFAULT_HIST_SIZE);
+    expect(resolveHistSize('0x10')).toBe(DEFAULT_HIST_SIZE);
+    expect(resolveHistSize('abc')).toBe(DEFAULT_HIST_SIZE);
+    expect(resolveHistSize('')).toBe(DEFAULT_HIST_SIZE);
+    expect(resolveHistSize(undefined)).toBe(DEFAULT_HIST_SIZE);
+    expect(resolveHistSize('  42  ')).toBe(42); // 两端空白容忍
   });
 });

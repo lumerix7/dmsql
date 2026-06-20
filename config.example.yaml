@@ -1,7 +1,7 @@
 # dmsql 配置文件 (~/.config/dmsql/config.yaml)
 # 支持 YAML (推荐, 可写注释) 或 JSON (config.json) .
 # 字段命名对齐 libpq/psql (host/port/user/schema); DM 无独立 database, 故只有 schema.
-# 密码不建议写在这里; 用环境变量 DMPASSWORD、~/.dmpass 文件, 或运行时 -W 提示输入.
+# 密码不建议写在这里; 用环境变量 DMPASSWORD, ~/.dmpass 文件, 或运行时 -W 提示输入.
 
 # 默认使用的 service (不带 -C 时生效)
 defaultService: local
@@ -20,3 +20,7 @@ services:
   #   port: 5236
   #   user: APP
   #   schema: APP
+
+# REPL 历史保留条数 (默认 500; 对齐 psql HISTSIZE, 亦可 \set HISTSIZE / -v HISTSIZE= 覆盖)
+history:
+  size: 500

@@ -104,7 +104,7 @@ local=# \q
 提示符末尾 `#` 表示超管 (SYSDBA), 普通用户为 `>` (对齐 psql) . REPL 启动即建连, 连不上直接报错退出.
 
 特性: 多行累积 (`;` 结束) , Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) ,
-`~/.dm_history` 历史, `\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
+`~/.dmsql_history` 历史 (默认 500 条, `0`=不留历史, 对齐 psql `HISTSIZE`; `\set HISTSIZE` / `-v` / `history.size` 可调) , `\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
 REPL 内输入不经 shell, `v$` 视图天然免疫 `$` 展开问题.
 
 结果分页 (对齐 psql): 默认开, 接入 `$PAGER` (默认 `less -FSRX`, 不足一屏直出, 不清屏);

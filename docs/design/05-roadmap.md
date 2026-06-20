@@ -27,7 +27,7 @@
 - [x] `repl/shell.ts`: 多行累积 (`splitWithRemainder`) , 续行提示符 `label-> `
 - [x] `repl/completer.ts`: 关键字 + 表名 (字典缓存) + 元命令 + 连接别名补全
 - [x] 有状态元命令: `\timing` / `\x` / `\pset` (`repl/pset.ts`) / `\c` 切换连接 / `\i` 脚本 / `\e` 外部编辑器
-- [x] `~/.dm_history` 历史持久化
+- [x] `~/.dmsql_history` 历史持久化
 - [x] cli: 无输入且 TTY 时进入 REPL
 - [x] REPL 内分页 (pager 与 readline 协作: 渲染到临时文件再交 `$PAGER`, 见 `repl/shell.ts`)
 - [x] `\set` / `\unset` 变量系统 (`:var` lexer-aware 插值, 见 `core/vars.ts`; M5-a)

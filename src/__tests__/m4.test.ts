@@ -49,7 +49,7 @@ describe('parseCopy', () => {
 });
 
 describe('parseCsv / parseTsv', () => {
-  it('引号、逗号、转义双引号', () => {
+  it('引号, 逗号, 转义双引号', () => {
     expect(parseCsv('a,"b,c","d""e"\n1,2,3')).toEqual([
       ['a', 'b,c', 'd"e'],
       ['1', '2', '3'],
@@ -149,6 +149,21 @@ describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', ()
     const cm = new ConfigManager();
     await cm.load();
     expect(() => cm.resolveConnection({ service: 'nope' })).toThrow(/not found/);
+  });
+
+  it('history.size: 非负整数有效 (含 0), 负/小数/缺省 → undefined', async () => {
+    const write = async (json: object): Promise<ConfigManager> => {
+      fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'dmsql', 'config.json'), JSON.stringify(json));
+      const cm = new ConfigManager();
+      await cm.load();
+      return cm;
+    };
+    expect((await write({ history: { size: 100 } })).historySize()).toBe(100);
+    expect((await write({ history: { size: 0 } })).historySize()).toBe(0); // 0 = 不留历史
+    expect((await write({ history: { size: -5 } })).historySize()).toBeUndefined();
+    expect((await write({ history: { size: 1.5 } })).historySize()).toBeUndefined();
+    expect((await write({})).historySize()).toBeUndefined();
   });
 });
 

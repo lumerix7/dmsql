@@ -7,5 +7,6 @@
       "user": "SYSDBA",
       "schema": ""
     }
-  }
+  },
+  "history": { "size": 500 }
 }

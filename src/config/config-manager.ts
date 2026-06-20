@@ -28,9 +28,14 @@ interface Service {
   schema?: string;
 }
 
+interface HistoryConfig {
+  size?: number;
+}
+
 interface FileConfig {
   defaultService?: string;
   services?: Record<string, Service>;
+  history?: HistoryConfig;
 }
 
 /** 来自 CLI 全局 flag 的连接相关字段 */
@@ -75,6 +80,15 @@ export class ConfigManager {
   /** 配置文件中定义的 service 名列表 */
   serviceNames(): string[] {
     return Object.keys(this.fileConfig.services ?? {});
+  }
+
+  /**
+   * 配置文件 history.size (非负整数有效; `0` = 不留历史) .
+   * 缺省 / 非法 (负/小数/非数) → undefined, 交由 REPL 回退默认 500 (对齐 psql HISTSIZE) .
+   */
+  historySize(): number | undefined {
+    const n = this.fileConfig.history?.size;
+    return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : undefined;
   }
 
   /**

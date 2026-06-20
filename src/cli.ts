@@ -152,6 +152,7 @@ Control variables (set with -v/--set or \\set in REPL; affect execution):
   ON_ERROR_STOP=on    stop at first error (default off: continue; exit code still 1; -1 implies on)
   ECHO=queries|all    echo SQL sent to server (same as -e); echoed to stderr
   ECHO_HIDDEN=on      echo dictionary SQL from backslash commands (same as -E)
+  HISTSIZE=500        max REPL history lines retained (default 500; 0 disables; \\set / -v / config history.size)
 
 Environment:
   DMHOST DMPORT DMUSER DMPASSWORD DMSCHEMA   connection defaults (psql PG* analogs)
@@ -165,7 +166,7 @@ Files:
   ~/.config/dmsql/config.{yaml,yml,json}   named services for -C (respects $XDG_CONFIG_HOME)
   ~/.dmpass                                 host:port:user:password lines (must be chmod 600)
   ~/.dmsqlrc                                run before the REPL prompt
-  ~/.dm_history                             REPL command history
+  ~/.dmsql_history                          REPL command history (HISTSIZE lines, default 500)
 
 Notes:
   Password is never read from the command line: use DMPASSWORD, ~/.dmpass, or -W to be prompted.

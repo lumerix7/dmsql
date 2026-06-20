@@ -323,4 +323,18 @@ export function echoesQueries(echo: string | undefined): boolean {
   return echo === 'queries' || echo === 'all';
 }
 
+/** HISTSIZE 默认值: REPL 历史保留条数 (对齐 psql readline stifle 默认 500)  */
+export const DEFAULT_HIST_SIZE = 500;
+
+/**
+ * 解析 HISTSIZE 变量为非负十进制整数. `0` 表示不留历史 (对齐 psql `HISTSIZE=0`) .
+ * 拒绝 `0x10` / `1e3` / 负 / 非数字 / 空白 → 回退 DEFAULT_HIST_SIZE.
+ * 运行时 \set 改值后, REPL 在每个 line 钩子重新解析, 即时生效.
+ */
+export function resolveHistSize(v: string | undefined): number {
+  const s = v?.trim();
+  if (s && /^[0-9]+$/.test(s)) return Number(s); // 含 0 (= 不留历史)
+  return DEFAULT_HIST_SIZE;
+}
+
 export { AUTO_VARS };
