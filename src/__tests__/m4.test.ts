@@ -64,7 +64,7 @@ describe('parseCsv / parseTsv', () => {
 });
 
 describe('.dmpass', () => {
-  const p: ConnectionParams = { host: '127.0.0.1', port: 5236, user: 'SYSDBA', database: 'test' };
+  const p: ConnectionParams = { host: '127.0.0.1', port: 5236, user: 'SYSDBA', schema: 'test' };
   it('精确匹配返回密码', () => {
     expect(matchDmpass('127.0.0.1:5236:test:SYSDBA:secret', p)).toBe('secret');
   });

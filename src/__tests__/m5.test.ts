@@ -38,17 +38,15 @@ const params = (over: Partial<ConnectionParams> = {}): ConnectionParams => ({
 
 describe('VarStore', () => {
   it('reseedAuto 把连接参数映射到自动变量（PORT 为字符串）', () => {
-    const v = new VarStore(params({ database: 'DAMENG', schema: 'APP' }));
+    const v = new VarStore(params({ schema: 'APP' }));
     expect(v.get('USER')).toBe('SYSDBA');
     expect(v.get('HOST')).toBe('127.0.0.1');
     expect(v.get('PORT')).toBe('5236'); // 字符串
-    expect(v.get('DBNAME')).toBe('DAMENG');
     expect(v.get('SCHEMA')).toBe('APP');
   });
 
-  it('database/schema 缺省时空串', () => {
+  it('schema 缺省时空串', () => {
     const v = new VarStore(params());
-    expect(v.get('DBNAME')).toBe('');
     expect(v.get('SCHEMA')).toBe('');
   });
 

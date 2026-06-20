@@ -339,8 +339,8 @@ function printError(error: unknown): void {
 }
 
 function conninfoText(p: ConnectionParams, label: string): string {
-  const db = p.database ? `/${p.database}` : '';
-  return `service "${label}": ${p.user}@${p.host}:${p.port}${db}`;
+  const schema = p.schema ? `, schema=${p.schema}` : '';
+  return `service "${label}": ${p.user}@${p.host}:${p.port}${schema}`;
 }
 
 /** 对齐 psql: 首行客户端+服务器版本, 次行帮助提示 */

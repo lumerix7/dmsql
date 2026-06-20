@@ -10,23 +10,23 @@
 | `-h, --host <host>` | 主机 | |
 | `-p, --port <port>` | 端口 (1–65535) | |
 | `-U, --username <user>` | 用户名 | |
-| `-d, --dbname <database>` | 数据库 / 表空间 | |
-| `-S, --schema <schema>` | 连接后 `SET SCHEMA` | 本工具特色 |
+| `--schema <schema>` | 要连接的 schema | DM 无独立 database |
+| `-d, --database <schema>` | psql 兼容别名 | **告警**并映射到 `--schema` |
 | `-C, --service <name>` | 用配置文件的命名 service | 对齐 `pg_service.conf` |
 | `-W, --password` | 强制提示输入密码 | 见 [03-passwords.md](03-passwords.md) |
 | `-w, --no-password` | 从不提示密码 | |
 
 ## 位置参数 (positional)
 
-对齐 psql `[DBNAME [USERNAME]]`：
+对齐 psql `[DBNAME [USERNAME]]`，但 DM 无独立 database, 首参即 **schema**：
 
 ```bash
-dmsql mydb            # 等价 -d mydb
-dmsql mydb SYSDBA     # 等价 -d mydb -U SYSDBA
+dmsql myschema            # 等价 --schema myschema
+dmsql myschema SYSDBA     # 等价 --schema myschema -U SYSDBA
 ```
 
-优先级：`-d`/`-U` flag > 位置参数 > 配置文件 service > `DM*` 环境变量 > 内置默认
-(各字段独立解析)。`-d`/`-U` flag 与位置参数同时给出时，**flag 优先**。
+schema 来源优先级：`--schema` flag > `-d/--database` (兼容, 告警) > 位置参数 >
+配置文件 service > `DM*` 环境变量 > 内置默认 (各字段独立解析)。`-U` flag 同理优先于位置参数。
 
 ## 执行
 

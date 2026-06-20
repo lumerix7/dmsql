@@ -86,7 +86,7 @@ cat <<EOF
 Install complete.
 
 Next:
-1. Edit $CONFIG_PATH (host/port/user/database/schema). Password is NOT stored:
+1. Edit $CONFIG_PATH (host/port/user/schema). Password is NOT stored:
    use the DMPASSWORD env var, or pass -W to be prompted at runtime.
 2. Test (quote V\$ views with single quotes):
    $BIN_NAME -c 'select * from v\$version'

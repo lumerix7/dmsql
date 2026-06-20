@@ -35,8 +35,7 @@
 | `port`     | `number` | `5236`      | 端口 |
 | `user`     | `string` | `SYSDBA`    | 用户名 |
 | `password` | `string` | —           | 明文密码 (可选, **不建议写**) |
-| `dbname`   | `string` | —           | 数据库 / 表空间名 (可选) |
-| `schema`   | `string` | —           | 连接后执行 `SET SCHEMA <schema>` (可选) |
+| `schema`   | `string` | —           | 要连接的 schema (可选; DM 无独立 database, 故无 `dbname` 字段) |
 
 > `password` 写在配置文件里是明文存储. 更安全的做法见
 > [03-passwords.md](03-passwords.md) (`DMPASSWORD` / `~/.dmpass`).
@@ -62,8 +61,7 @@ services:
     host: 127.0.0.1
     port: 5236
     user: SYSDBA
-    dbname: ''        # 可选
-    schema: ''        # 可选: 连接后 SET SCHEMA
+    schema: ''        # 可选: 要连接的 schema (DM 无独立 database)
 
   prod:
     host: 10.0.0.10
@@ -82,7 +80,6 @@ JSON (`config.json`) :
       "host": "127.0.0.1",
       "port": 5236,
       "user": "SYSDBA",
-      "dbname": "",
       "schema": ""
     }
   }

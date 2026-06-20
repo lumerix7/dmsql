@@ -9,10 +9,10 @@
 | `-h, --host`             | `-h, --host`                      | 主机 |
 | `-p, --port`             | `-p, --port`                      | 端口 |
 | `-U, --username`         | `-U, --username`                  | 用户名 |
-| `-d, --dbname`           | `-d, --dbname`                    | 数据库 |
 | `-W, --password`         | `-W, --password`                  | 强制提示输入密码 (psql 风格: 不在命令行传明文密码)  |
 | `-w, --no-password`      | `-w, --no-password`               | 从不提示输入密码 |
-| —                        | `-S, --schema`                    | 连接后 `SET SCHEMA` (本工具特色)  |
+| `-d, --dbname`           | `--schema`                        | DM 无独立 database, 故用 `--schema` 指定要连接的 schema |
+| `-d, --dbname` (兼容)    | `-d, --database`                  | psql 兼容别名: **告警**并映射到 `--schema` |
 | `service=` / `PGSERVICE` | `-C, --service <name>`            | 用配置文件里的命名 service (对齐 `pg_service.conf`)  |
 
 > **密码 (对齐 psql) **: 不提供命令行明文密码 flag. 解析顺序: `-W` 强制提示 > 配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` >  (TTY 下) 提示输入 (隐藏回显) ; `-w` 从不提示. 与其它字段及 libpq 一致 (配置文件覆盖环境变量) .
@@ -50,7 +50,7 @@
 
 ## 连接环境变量 (对齐 psql `PG*`, 前缀改 `DM`)
 
-`DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMDATABASE` `DMSCHEMA`.
+`DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMSCHEMA` (`DMDATABASE` 作为兼容回退映射到 schema).
 
 **解析优先级 (高 → 低, 与 psql/libpq 一致) **: CLI flag > 配置文件 service (`-C` 选中的或 `defaultService`) > `DM*` 环境变量 > 内置默认 (配置文件覆盖环境变量, 命令行覆盖一切; 各字段独立解析) .
 
@@ -64,7 +64,7 @@ echo "select 1" | dmsql                      # 管道 stdin
 dmsql -c "select * from t" -o out.csv --csv -t   # 导出 CSV, 无表头
 dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."    # 显式连接
 dmsql -C prod -c "..."                       # 命名连接
-dmsql mydb SYSDBA -c "..."                   # 位置参数 [DBNAME [USERNAME]]（-d/-U 优先）
+dmsql myschema SYSDBA -c "..."               # 位置参数 [SCHEMA [USERNAME]]（--schema/-U 优先）
 ```
 
 流程: 解析 flag → 合并连接配置 → 建连 (可选 `SET SCHEMA`) → `sql-splitter` 拆语句 →

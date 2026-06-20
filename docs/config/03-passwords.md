@@ -16,22 +16,22 @@
 
 - 路径：`~/.dmpass`，可用 `DMPASSFILE` 覆盖。
 - 权限：**对 group/other 不可访问** (如 `chmod 600`) ，否则整文件被忽略并打印警告。
-- 每行：`host:port:database:user:password`。
+- 每行：`host:port:schema:user:password` (第三段对齐 `.pgpass` 的 database 位, 在 DM 即 schema)。
 - 字段可用 `*` 通配 (匹配任意) ；`:` 用 `\:` 转义，`\` 用 `\\` 转义。
 - `#` 开头为注释，空行忽略。
-- 取**第一个**同时匹配 host/port/database/user 的行。
+- 取**第一个**同时匹配 host/port/schema/user 的行。
 
 示例：
 
 ```
-# host:port:database:user:password
+# host:port:schema:user:password
 127.0.0.1:5236:*:SYSDBA:<password>
-10.0.0.10:5236:APPDB:APP:<password>
+10.0.0.10:5236:APP:APP:<password>
 *:5236:*:*:<password>
 ```
 
 匹配依据是当前解析出的连接参数 (CLI flag 或 `-C`/`defaultService` 选中的 service) 。
-注意 `database` 在未设 `dbname` 时为空，匹配该字段一般用 `*`。
+注意 `schema` 在未指定时为空，匹配该字段一般用 `*`。
 
 ## 选哪种
 

@@ -41,10 +41,11 @@ const program = new Command();
 program
   .name('dmsql')
   .description(chalk.cyan('DM (Dameng) database CLI (psql-style)'))
-  .usage('[options] [DBNAME [USERNAME]]')
+  .usage('[options] [SCHEMA [USERNAME]]')
   .version(VERSION, '-V, --version', 'show version')
-  // 位置参数 (对齐 psql [DBNAME [USERNAME]]) : -d/-U flag 优先于位置参数
-  .argument('[dbname]', 'database name (shorthand for -d)')
+  // 位置参数 (对齐 psql [DBNAME [USERNAME]], 但 DM 无独立 database, 首参即 schema):
+  // --schema/-U flag 优先于位置参数
+  .argument('[schema]', 'schema name (shorthand for --schema)')
   .argument('[username]', 'user name (shorthand for -U)')
   // Connection options
   .addOption(new Option('-h, --host <host>', 'database host').helpGroup('Connection options'))
@@ -57,10 +58,13 @@ program
     new Option('-w, --no-password', 'never prompt for password').helpGroup('Connection options')
   )
   .addOption(
-    new Option('-d, --dbname <database>', 'database name').helpGroup('Connection options')
+    new Option('--schema <schema>', 'schema to connect to (DM has no separate database)')
+      .helpGroup('Connection options')
   )
+  // psql 兼容别名: DM 无独立 database, -d/--database 会告警并归并到 schema (见 action)
   .addOption(
-    new Option('-S, --schema <schema>', 'set schema after connect').helpGroup('Connection options')
+    new Option('-d, --database <schema>', 'DM has no separate database; alias for --schema (warns)')
+      .helpGroup('Connection options')
   )
   .addOption(
     new Option('-C, --service <name>', 'use a named service from config').helpGroup('Connection options')
@@ -115,9 +119,20 @@ program
   .addOption(
     new Option('--no-color', 'disable colored output').helpGroup('Output format options')
   )
-  .action(async (dbname, username, opts) => {
+  .action(async (schemaArg, username, opts) => {
     const config = new ConfigManager();
     await config.load();
+
+    // psql 兼容: -d/--database 在 DM 没有"独立库"语义, 告警并归并到 schema
+    if (opts.database !== undefined) {
+      process.stderr.write(
+        chalk.yellow(
+          `warning: DM has no separate database; mapping -d/--database "${opts.database}" to --schema.\n`
+        )
+      );
+    }
+    // schema 来源优先级: --schema flag > -d/--database (兼容) > 位置参数 > service > env
+    const schema = opts.schema ?? opts.database ?? schemaArg;
 
     // 解析连接
     let params;
@@ -126,8 +141,7 @@ program
         host: opts.host,
         port: opts.port,
         user: opts.username ?? username, // -U flag > 位置参数 > service > env > 默认
-        dbname: opts.dbname ?? dbname, // -d flag > 位置参数 > service > env > 默认
-        schema: opts.schema,
+        schema,
         service: opts.service,
       });
     } catch (error) {

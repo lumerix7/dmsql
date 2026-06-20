@@ -2,7 +2,7 @@
 
 达梦数据库命令行工具, 用法对齐 `psql`.
 
-设计文档见 [`docs/design/`](docs/design/)，配置项完整参考见 [`docs/config/`](docs/config/).
+设计文档见 [`docs/design/`](docs/design/), 配置项完整参考见 [`docs/config/`](docs/config/).
 
 ## 安装
 
@@ -34,8 +34,8 @@ echo "select 1" | dmsql                           # 管道 stdin
 dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."     # 显式连接参数
 dmsql -C prod -c "..."                            # 使用命名 service
 dmsql -c "select * from t" -o out.csv --csv -t    # 导出 CSV (无表头)
-dmsql mydb -c "select 1"                          # 位置参数 [DBNAME [USERNAME]] (等价 -d/-U)
-dmsql mydb SYSDBA -c "select 1"                   # -d/-U flag 优先于位置参数
+dmsql myschema -c "select 1"                      # 位置参数 [SCHEMA [USERNAME]] (等价 --schema/-U)
+dmsql myschema SYSDBA -c "select 1"               # --schema/-U flag 优先于位置参数
 ```
 
 ### ⚠️ V$ 动态视图与 `$`
@@ -54,13 +54,15 @@ dmsql -c "select * from v\$version"     # 或: 转义 $
 
 ## 连接配置
 
-连接参数优先级 (高 → 低, 与 psql/libpq 一致): CLI flag (`-h`/`-p`/`-U`/`-d`/`-S`) > 配置文件 service (`-C` 选中的或 `defaultService`) > `DM*` 环境变量 > 内置默认. 配置文件覆盖环境变量, 命令行覆盖一切; 各字段独立解析.
+连接参数优先级 (高 → 低, 与 psql/libpq 一致): CLI flag (`-h`/`-p`/`-U`/`--schema`) > 配置文件 service (`-C` 选中的或 `defaultService`) > `DM*` 环境变量 > 内置默认. 配置文件覆盖环境变量, 命令行覆盖一切; 各字段独立解析.
 
-环境变量: `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMDATABASE` `DMSCHEMA`.
+> **DM 没有独立的 database**: DM 是 schema 级 (类 Oracle), 一个实例只有一个库. 故 psql 的 `-d`/`DBNAME` 概念在 dmsql 里归并为 **schema** —— 用 `--schema` (或位置参数). 为照顾 psql 习惯, `-d, --database` 仍可用, 但会告警并映射到 `--schema`.
+
+环境变量: `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMSCHEMA` (`DMDATABASE` 作为兼容回退映射到 schema).
 
 **密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
 
-`~/.dmpass` (对齐 psql `.pgpass`) : 每行 `host:port:database:user:password`, 字段可用 `*`
+`~/.dmpass` (对齐 psql `.pgpass`) : 每行 `host:port:schema:user:password` (第三段对齐 `.pgpass` 的 database 位, 在 DM 即 schema), 字段可用 `*`
 通配, `\:` `\\` 转义, `#` 注释. 文件须 `chmod 600` (否则被忽略) . 可用 `DMPASSFILE` 改路径.
 
 配置文件: 仅全局 `~/.config/dmsql/config.{yaml,yml,json}` (**优先 YAML**, `install.sh` 默认生成
@@ -69,7 +71,7 @@ service / `DM*` 环境变量 / direnv. `.dmsqlrc` 留待将来做 `.psqlrc` 式�
 
 **支持的参数** (命名对齐 libpq/psql) : `defaultService` (不带 `-C` 时使用的 service 名) +
 `services.<name>` 下的 `host` / `port` / `user` / `password`(可选, 建议改用 DMPASSWORD 或 .dmpass) /
-`dbname`(可选) / `schema`(可选, 连接后 `SET SCHEMA`). YAML 示例 (见 `config.example.yaml`) :
+`schema`(可选, 要连接的 schema; DM 无 `dbname` 字段). YAML 示例 (见 `config.example.yaml`) :
 
 ```yaml
 defaultService: local       # 对齐 PG pg_service.conf 的 service 概念
@@ -79,8 +81,7 @@ services:
     port: 5236
     user: SYSDBA
     # password: SYSDBA   # 可选; 更安全用 DMPASSWORD / ~/.dmpass
-    dbname: ''           # 可选
-    schema: ''           # 可选: 连接后 SET SCHEMA
+    schema: ''           # 可选: 要连接的 schema (DM 无独立 database)
 ```
 
 ## 交互式 REPL (M3)
@@ -89,14 +90,18 @@ services:
 
 ```
 $ dmsql -C local
-local=> select * from dual;
-local=> select 1,           -- 多行: 未遇 ; 显示续行提示
-local->        2;
-local=> \dt                 -- 元命令
-local=> \x on               -- 扩展显示; \timing on 显示耗时
-local=> \c prod             -- 切换 service
-local=> \q
+dmsql (0.1.0, server DM Database Server 64 V8)
+Type "help" for help.
+local=# select * from dual;
+local=# select 1,           -- 多行: 未遇 ; 显示续行提示
+local-#        2;
+local=# \dt                 -- 元命令
+local=# \x on               -- 扩展显示; \timing on 显示耗时
+local=# \c prod             -- 切换 service
+local=# \q
 ```
+
+提示符末尾 `#` 表示超管 (SYSDBA), 普通用户为 `>` (对齐 psql) . REPL 启动即建连, 连不上直接报错退出.
 
 特性: 多行累积 (`;` 结束) 、Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) 、
 `~/.dm_history` 历史、`\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
@@ -181,7 +186,7 @@ local=> \unset q
 | `:'name'` | 包成 SQL 字符串字面量 (内嵌 `'` 双写转义)  |
 | `:"name"` | 包成 SQL 标识符 (内嵌 `"` 双写转义)        |
 
-自动变量 (连接即种、`\c` 切换后重种) : `USER` `HOST` `PORT` `DBNAME` `SCHEMA`.
+自动变量 (连接即种、`\c` 切换后重种) : `USER` `HOST` `PORT` `SCHEMA`.
 
 插值在语句切分**之后**进行 (按 `;` 拆好再替换) , 因此变量值里的 `;` 不会改写语句边界;
 替换是 lexer-aware 的, 跳过单/双引号串与注释 (串/注释内的 `:x` 不替换) .

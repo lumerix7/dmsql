@@ -94,9 +94,8 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
 }
 
 function conninfo(p: ConnectionParams): string {
-  const db = p.database ? `/${p.database}` : '';
   const schema = p.schema ? `, schema=${p.schema}` : '';
-  return `Connected: ${p.user}@${p.host}:${p.port}${db}${schema}`;
+  return `Connected: ${p.user}@${p.host}:${p.port}${schema}`;
 }
 
 function helpText(): string {
@@ -127,7 +126,7 @@ function helpText(): string {
     '  :name             substitute variable verbatim (unquoted)',
     "  :'name'           substitute as SQL string literal",
     '  :"name"           substitute as SQL identifier',
-    '  auto vars         USER HOST PORT DBNAME SCHEMA',
+    '  auto vars         USER HOST PORT SCHEMA',
     '  pat supports schema.name and wildcards * ? (filters by current schema; identifiers matched uppercase)',
   ].join('\n');
 }

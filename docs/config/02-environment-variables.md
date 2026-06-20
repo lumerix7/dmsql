@@ -10,8 +10,8 @@
 | `DMPORT` | `port` | 端口 (解析为整数；非数字则忽略) |
 | `DMUSER` | `user` | 用户名 |
 | `DMPASSWORD` | `password` | 密码 (见 [03-passwords.md](03-passwords.md) ) |
-| `DMDATABASE` | `dbname` | 数据库 / 表空间名 |
-| `DMSCHEMA` | `schema` | 连接后 `SET SCHEMA` 的 schema |
+| `DMSCHEMA` | `schema` | 要连接的 schema |
+| `DMDATABASE` | `schema` | psql 习惯兼容回退 (DM 无独立 database, 归并到 schema; `DMSCHEMA` 优先) |
 
 优先级低于 CLI flag 与配置文件 service：
 
@@ -27,7 +27,7 @@ CLI flag > service > DM* > 内置默认
 export DMHOST=10.0.0.10 DMPORT=5236 DMUSER=APP
 dmsql -c 'select * from dual'   # 用环境变量连接
 
-DMSCHEMA=APP dmsql -c '...'      # 单次连接后 SET SCHEMA APP
+DMSCHEMA=APP dmsql -c '...'      # 单次连接到 schema APP
 ```
 
 ## 路径类变量

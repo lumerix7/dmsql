@@ -1,8 +1,9 @@
 /**
  * ~/.dmpass 密码文件（对齐 psql 的 .pgpass）
  *
- * 格式：每行 host:port:database:user:password，字段支持 *（通配），
+ * 格式：每行 host:port:schema:user:password，字段支持 *（通配），
  * 反斜杠转义 \: 与 \\，# 开头为注释。可用 DMPASSFILE 覆盖路径。
+ * 第三段对齐 psql .pgpass 的 database 位，但 DM 无独立 database，此处即 schema。
  * 出于安全，若文件对 group/other 可访问则忽略（与 psql 一致）。
  */
 
@@ -52,7 +53,7 @@ export function matchDmpass(content: string, params: ConnectionParams): string |
     if (
       matchField(h, params.host) &&
       matchField(p, String(params.port)) &&
-      matchField(d, params.database) &&
+      matchField(d, params.schema) &&
       matchField(u, params.user)
     ) {
       return pw;
