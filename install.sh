@@ -36,36 +36,40 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# 无 -y/--yes 时, 在所有步骤之前一次性确认; 拒绝则什么都不做.
+if [[ "$AUTO_YES" -ne 1 ]]; then
+  cat <<EOF
+This will:
+  - npm install dependencies
+  - npm pack + npm install -g $PACKAGE_NAME (global '$BIN_NAME' command)
+  - create $CONFIG_PATH (if absent)
+EOF
+  read -r -n 1 -p "Proceed? [y/N] " ANSWER
+  echo
+  if [[ ! "$ANSWER" =~ ^[Yy]$ ]]; then
+    echo "Aborted."
+    exit 0
+  fi
+fi
+
 cd "$ROOT_DIR"
 
 echo "Installing npm dependencies..."
 npm install
 
-INSTALL_GLOBAL="n"
-if [[ "$AUTO_YES" -eq 1 ]]; then
-  INSTALL_GLOBAL="y"
-else
-  read -r -n 1 -p "Install $PACKAGE_NAME globally as $BIN_NAME? [y/N] " INSTALL_GLOBAL
-  echo
-fi
+# Remove any prior install/link of this package so re-runs are idempotent
+# (avoids "EEXIST: file already exists" on the bin).
+echo "Removing any existing global $PACKAGE_NAME..."
+npm uninstall -g "$PACKAGE_NAME" >/dev/null 2>&1 || true
 
-if [[ "$INSTALL_GLOBAL" =~ ^[Yy]$ ]]; then
-  # Remove any prior install/link of this package so re-runs are idempotent
-  # (avoids "EEXIST: file already exists" on the bin).
-  echo "Removing any existing global $PACKAGE_NAME..."
-  npm uninstall -g "$PACKAGE_NAME" >/dev/null 2>&1 || true
+# npm pack 会触发 prepack 构建 (esbuild 打成单文件 dist/cli.js) .
+# 仅取最后一行作为 tarball 文件名, 避免生命周期脚本输出污染 (取最后一行兜底) .
+echo "Packing $PACKAGE_NAME for copy-style global install..."
+PACKAGE_TARBALL="$(npm pack --quiet | tail -n1)"
 
-  # npm pack 会触发 prepack 构建（esbuild 打成单文件 dist/cli.js）。
-  # 仅取最后一行作为 tarball 文件名，避免生命周期脚本输出污染（取最后一行兜底）。
-  echo "Packing $PACKAGE_NAME for copy-style global install..."
-  PACKAGE_TARBALL="$(npm pack --quiet | tail -n1)"
-
-  echo "Installing $PACKAGE_NAME globally as $BIN_NAME..."
-  npm install -g "./$PACKAGE_TARBALL"
-  rm -f "./$PACKAGE_TARBALL"
-else
-  echo "Skipped global install. Run './install.sh --yes' later if needed."
-fi
+echo "Installing $PACKAGE_NAME globally as $BIN_NAME..."
+npm install -g "./$PACKAGE_TARBALL"
+rm -f "./$PACKAGE_TARBALL"
 
 echo "Ensuring config directory exists..."
 mkdir -p "$CONFIG_DIR"

@@ -2,7 +2,7 @@
 
 达梦数据库命令行工具, 用法对齐 `psql`.
 
-设计文档见 [`docs/design/`](docs/design/).
+设计文档见 [`docs/design/`](docs/design/)，配置项完整参考见 [`docs/config/`](docs/config/).
 
 ## 安装
 
@@ -34,6 +34,8 @@ echo "select 1" | dmsql                           # 管道 stdin
 dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."     # 显式连接参数
 dmsql -C prod -c "..."                            # 使用命名 service
 dmsql -c "select * from t" -o out.csv --csv -t    # 导出 CSV (无表头)
+dmsql mydb -c "select 1"                          # 位置参数 [DBNAME [USERNAME]] (等价 -d/-U)
+dmsql mydb SYSDBA -c "select 1"                   # -d/-U flag 优先于位置参数
 ```
 
 ### ⚠️ V$ 动态视图与 `$`

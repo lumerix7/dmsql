@@ -1,11 +1,11 @@
 /**
- * 入口 - 解析全局 flag, 分派非交互执行 (M1)
+ * 入口 - 解析全局 flag, 分派非交互执行 (-c/-f/stdin) 或交互式 REPL.
  *
- * REPL (M3) 尚未实现: 无 SQL 来源且 stdin 为 TTY 时打印提示.
+ * 无 SQL 来源且 stdin 为 TTY 时进入 REPL (M3); 否则聚合 -c/-f/stdin 执行后退出.
  */
 
 import fs from 'fs';
-import { Command, InvalidArgumentError } from 'commander';
+import { Command, Option, InvalidArgumentError } from 'commander';
 import chalk from 'chalk';
 import { ConfigManager } from './config/config-manager';
 import { run } from './runner';
@@ -39,36 +39,81 @@ const program = new Command();
 program
   .name('dmsql')
   .description(chalk.cyan('DM (Dameng) database CLI (psql-style)'))
+  .usage('[options] [DBNAME [USERNAME]]')
   .version('0.1.0', '-V, --version', 'show version')
-  // connection
-  .option('-h, --host <host>', 'database host')
-  .option('-p, --port <port>', 'database port', parsePort)
-  .option('-U, --username <user>', 'user name')
-  .option('-W, --password', 'force password prompt')
-  .option('-w, --no-password', 'never prompt for password')
-  .option('-d, --dbname <database>', 'database name')
-  .option('-S, --schema <schema>', 'set schema after connect')
-  .option('-C, --service <name>', 'use a named service from config')
-  // execute
-  .option('-c, --command <sql>', 'run SQL then exit (repeatable)', collect, [])
-  .option('-f, --file <path>', 'run SQL script file (repeatable)', collect, [])
-  .option('-1, --single-transaction', 'wrap all statements in one transaction', false)
-  // output (psql-aligned)
-  .option('-A, --no-align', 'unaligned output')
-  .option('-t, --tuples-only', 'print rows only (no header/footer)', false)
-  .option('-F, --field-separator <s>', 'field separator for unaligned output', '|')
-  .option('--csv', 'CSV output', false)
-  .option(
-    '-P, --pset <assignment>',
-    'set print option key=val (format|null|fieldsep|tuples_only|border|linestyle|expanded|pager), repeatable',
-    collect,
-    []
+  // 位置参数 (对齐 psql [DBNAME [USERNAME]]) : -d/-U flag 优先于位置参数
+  .argument('[dbname]', 'database name (shorthand for -d)')
+  .argument('[username]', 'user name (shorthand for -U)')
+  // Connection options
+  .addOption(new Option('-h, --host <host>', 'database host').helpGroup('Connection options'))
+  .addOption(
+    new Option('-p, --port <port>', 'database port').argParser(parsePort).helpGroup('Connection options')
   )
-  .option('-o, --output <file>', 'write results to file')
-  .option('-q, --quiet', 'quiet mode', false)
-  .option('--verbose', 'verbose error output', false)
-  .option('--no-color', 'disable colored output')
-  .action(async (opts) => {
+  .addOption(new Option('-U, --username <user>', 'user name').helpGroup('Connection options'))
+  .addOption(new Option('-W, --password', 'force password prompt').helpGroup('Connection options'))
+  .addOption(
+    new Option('-w, --no-password', 'never prompt for password').helpGroup('Connection options')
+  )
+  .addOption(
+    new Option('-d, --dbname <database>', 'database name').helpGroup('Connection options')
+  )
+  .addOption(
+    new Option('-S, --schema <schema>', 'set schema after connect').helpGroup('Connection options')
+  )
+  .addOption(
+    new Option('-C, --service <name>', 'use a named service from config').helpGroup('Connection options')
+  )
+  // General options
+  .addOption(
+    new Option('-c, --command <sql>', 'run SQL then exit (repeatable)')
+      .argParser(collect)
+      .default([])
+      .helpGroup('General options')
+  )
+  .addOption(
+    new Option('-f, --file <path>', 'run SQL script file (repeatable)')
+      .argParser(collect)
+      .default([])
+      .helpGroup('General options')
+  )
+  .addOption(
+    new Option('-1, --single-transaction', 'wrap all statements in one transaction')
+      .default(false)
+      .helpGroup('General options')
+  )
+  .addOption(new Option('-q, --quiet', 'quiet mode').default(false).helpGroup('General options'))
+  .addOption(
+    new Option('--verbose', 'verbose error output').default(false).helpGroup('General options')
+  )
+  // Output format options
+  .addOption(new Option('-A, --no-align', 'unaligned output').helpGroup('Output format options'))
+  .addOption(
+    new Option('-t, --tuples-only', 'print rows only (no header/footer)')
+      .default(false)
+      .helpGroup('Output format options')
+  )
+  .addOption(
+    new Option('-F, --field-separator <s>', 'field separator for unaligned output')
+      .default('|')
+      .helpGroup('Output format options')
+  )
+  .addOption(new Option('--csv', 'CSV output').default(false).helpGroup('Output format options'))
+  .addOption(
+    new Option(
+      '-P, --pset <assignment>',
+      'set print option key=val (format|null|fieldsep|tuples_only|border|linestyle|expanded|pager), repeatable'
+    )
+      .argParser(collect)
+      .default([])
+      .helpGroup('Output format options')
+  )
+  .addOption(
+    new Option('-o, --output <file>', 'write results to file').helpGroup('Output format options')
+  )
+  .addOption(
+    new Option('--no-color', 'disable colored output').helpGroup('Output format options')
+  )
+  .action(async (dbname, username, opts) => {
     const config = new ConfigManager();
     await config.load();
 
@@ -78,8 +123,8 @@ program
       params = config.resolveConnection({
         host: opts.host,
         port: opts.port,
-        user: opts.username,
-        dbname: opts.dbname,
+        user: opts.username ?? username, // -U flag > 位置参数 > service > env > 默认
+        dbname: opts.dbname ?? dbname, // -d flag > 位置参数 > service > env > 默认
         schema: opts.schema,
         service: opts.service,
       });
@@ -95,7 +140,7 @@ program
     const forcePrompt = opts.password === true;
     const noPrompt = opts.password === false;
     if (forcePrompt) {
-      params.password = await promptPassword();
+      params.password = await promptPassword(params.user);
     } else {
       // 未解析到密码 → 尝试 ~/.dmpass
       if (params.password === undefined) {

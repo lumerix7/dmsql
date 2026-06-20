@@ -1,0 +1,77 @@
+# CLI 选项 (CLI options)
+
+二进制 `dmsql`。flag 命名尽量与 psql 同名同义。完整定义见
+[`src/cli.ts`](../../src/cli.ts)。
+
+## 连接
+
+| flag | 说明 | 备注 |
+|---|---|---|
+| `-h, --host <host>` | 主机 | |
+| `-p, --port <port>` | 端口 (1–65535) | |
+| `-U, --username <user>` | 用户名 | |
+| `-d, --dbname <database>` | 数据库 / 表空间 | |
+| `-S, --schema <schema>` | 连接后 `SET SCHEMA` | 本工具特色 |
+| `-C, --service <name>` | 用配置文件的命名 service | 对齐 `pg_service.conf` |
+| `-W, --password` | 强制提示输入密码 | 见 [03-passwords.md](03-passwords.md) |
+| `-w, --no-password` | 从不提示密码 | |
+
+## 位置参数 (positional)
+
+对齐 psql `[DBNAME [USERNAME]]`：
+
+```bash
+dmsql mydb            # 等价 -d mydb
+dmsql mydb SYSDBA     # 等价 -d mydb -U SYSDBA
+```
+
+优先级：`-d`/`-U` flag > 位置参数 > 配置文件 service > `DM*` 环境变量 > 内置默认
+(各字段独立解析)。`-d`/`-U` flag 与位置参数同时给出时，**flag 优先**。
+
+## 执行
+
+| flag | 说明 |
+|---|---|
+| `-c, --command <sql>` | 执行 SQL 后退出，可重复 (`;` 分隔多条) |
+| `-f, --file <path>` | 执行脚本文件，可重复 |
+| `-1, --single-transaction` | 把所有语句包进一个事务 |
+| (管道) | 无 `-c/-f` 且 stdin 非 TTY 时从 stdin 读 |
+| 无输入 + TTY | 进入交互式 REPL |
+
+## 输出
+
+| flag | 说明 | 备注 |
+|---|---|---|
+| `-A, --no-align` | 非对齐输出 | 等价 `format=unaligned` |
+| `-t, --tuples-only` | 只输出数据行，无表头 / 页脚 | |
+| `-F, --field-separator <s>` | 非对齐模式字段分隔符 | 默认 `|` |
+| `--csv` | CSV 输出 | 等价 `format=csv` |
+| `-P, --pset key=val` | 输出参数，可重复 | 见下 |
+| `-o, --output <file>` | 结果写文件 | |
+| `-q, --quiet` | 静默 (不打印"行受影响"等) | |
+| `--verbose` | 打印 errCode / stack | 本工具扩展 |
+| `--no-color` | 禁用颜色 | 非 TTY 自动禁用 |
+| `-V, --version` | 显示版本 | |
+
+输出格式优先级：`-P format=... > --csv > -A > 默认 aligned`。
+
+## `-P` / `\pset` 输出参数
+
+`-P key=val` (非交互，可重复) ；REPL 内用 `\pset key [val]` (无 `=`，布尔项无值即 toggle / 查看) 。
+
+| key | 取值 | 默认 | 说明 |
+|---|---|---|---|
+| `format` | `aligned\|unaligned\|csv\|tsv\|json` | `aligned` | 输出格式 (`tsv`/`json` 为本工具扩展) |
+| `null` | 任意串 | 空 | NULL 显示串 |
+| `fieldsep` | 任意串 | `|` | 非对齐字段分隔符 |
+| `tuples_only` | `on\|off` (简写 `t`) | `off` | 只输出数据行 |
+| `border` | `0\|1\|2` | `1` | 边框：0 无 / 1 内分隔 / 2 外框 |
+| `linestyle` | `ascii\|unicode` | `ascii` | `unicode` 用 `─ │ ┼` 制表符 |
+| `expanded` | `on\|off` (简写 `x`) | `off` | 扩展显示：每列一行 |
+| `pager` | `on\|off` | `on` | **仅 `-P` 支持** (非交互) ；REPL `\pset` 不支持 |
+
+> 注意支持集差异：`-P` (非交互) 支持全部 8 项；REPL `\pset` 支持
+> `format\|null\|fieldsep\|tuples_only\|border\|linestyle\|expanded`，**不含 `pager`**。
+> 源码：CLI 在 [`src/cli.ts`](../../src/cli.ts)，REPL 在 [`src/repl/pset.ts`](../../src/repl/pset.ts)。
+
+布尔项 (`tuples_only`/`expanded`/`pager`) ：`on|true|1|yes` (大小写不敏感) 视为开，其余视为关。
