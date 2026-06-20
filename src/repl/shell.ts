@@ -46,7 +46,7 @@ export interface ReplDeps {
   config: ConfigManager;
   params: ConnectionParams;
   render: RenderOptions;
-  /** 当前连接标签 (命名连接别名或用户名) , 用于提示符 */
+  /** 连接标签 (命名连接别名或用户名) , 作为提示符在无 schema 时的回退, 及 \conninfo 显示 */
   label: string;
   /** 客户端版本号 (REPL 首行, 对齐 psql 版本行) */
   clientVersion: string;
@@ -134,7 +134,10 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   printWelcome(deps.clientVersion, serverVersion);
 
   let buffer = '';
-  const setPrompt = () => rl.setPrompt(promptFor(label, buffer.length > 0, promptChar));
+  // 提示符主体显示当前 schema (对齐 psql 显示当前库名 %/); DM 无独立 database, schema 即类比.
+  // 回退顺序 schema → service 名 → user (未指定 schema 时, DM 默认 current_schema = 登录用户).
+  const setPrompt = () =>
+    rl.setPrompt(promptFor(params.schema || label, buffer.length > 0, promptChar));
 
   setPrompt();
   rl.prompt();
