@@ -1,27 +1,54 @@
-# 元命令 → DM 数据字典映射（M2）
+# 元命令 → DM 数据字典映射 (M2)
 
-REPL 与 `-c`/`-f` 都可用。真正查 DM 数据字典生成结果。
+REPL 与 `-c`/`-f` 都可用. 真正查 DM 数据字典生成结果.
 
-| 元命令 | 含义 | DM 字典来源（示意） |
-|--------|------|--------------------|
-| `\l` | 列数据库/实例 | `V$DATABASE` / `V$INSTANCE` |
-| `\dn` | schema 列表 | `DBA_OBJECTS` / `ALL_USERS` |
-| `\dt [pat]` | 表 | `ALL_TABLES` / `USER_TABLES` |
-| `\dv [pat]` | 视图 | `ALL_VIEWS` |
-| `\di [pat]` | 索引 | `ALL_INDEXES` |
-| `\df [pat]` | 函数/过程 | `ALL_PROCEDURES` |
-| `\du` | 用户/角色 | `DBA_USERS` / `DBA_ROLES` |
-| `\d <table>` | 表结构 | `ALL_TAB_COLUMNS` + `ALL_CONSTRAINTS` |
-| `\d+ <table>` | 表结构详细 | 上 + `ALL_COL_COMMENTS` + 索引/存储 |
-| `\c <alias>` | 切换连接 | 配置 + 重建连接 |
-| `\conninfo` | 当前连接信息 | 本地状态 |
-| `\timing` / `\x` / `\pset` / `\set` | 开关与变量 | 本地状态 |
-| `\i <file>` | 执行脚本 | sql-splitter |
-| `\o <file>` | 重定向输出 | render |
-| `\copy ... to/from` | 导入导出 | query-engine + formats（M4） |
+| 元命令                              | 含义                   | DM 字典来源 (示意)  |
+|-------------------------------------|------------------------|--------------------|
+| `\l`                                | 列数据库/实例          | `V$DATABASE` / `V$INSTANCE` |
+| `\dn`                               | schema 列表            | `DBA_OBJECTS` / `ALL_USERS` |
+| `\dt [pat]`                         | 表                     | `ALL_TABLES` / `USER_TABLES` |
+| `\dv [pat]`                         | 视图                   | `ALL_VIEWS` |
+| `\di [pat]`                         | 索引                   | `ALL_INDEXES` |
+| `\df [pat]`                         | 函数/过程              | `ALL_OBJECTS` |
+| `\ds [pat]`                         | 序列                   | `ALL_SEQUENCES` |
+| `\du`                               | 用户/角色              | `DBA_USERS` / `DBA_ROLES` |
+| `\d <table>`                        | 表结构                 | `ALL_TAB_COLUMNS` |
+| `\d+ <table>`                       | 表结构详细             | 上 + `ALL_COL_COMMENTS` |
+| `\dt+`                              | 表 + 注释              | `ALL_TABLES` + `ALL_TAB_COMMENTS` |
+| `\dtS` (S 修饰)                     | 跨所有 schema (含系统) | owner 不限当前 schema |
+| `\sv <view>`                        | 视图定义源码           | `ALL_VIEWS.TEXT` (CLOB→字符串)  |
+| `\sf <func>`                        | 函数/过程源码          | `ALL_SOURCE` 按 `LINE` 拼接 |
+| `\c <alias>`                        | 切换连接               | 配置 + 重建连接 |
+| `\conninfo`                         | 当前连接信息           | 本地状态 |
+| `\timing` / `\x` / `\pset` / `\set` | 开关与变量             | 本地状态 |
 
-约定：
+客户端侧 (不发数据库, `meta/client.ts`, 两路通用) :
 
-- `pat` 支持 psql 风格通配（`*`/`?` → SQL `LIKE`），按当前 schema 过滤。
-- 元命令实现集中在 `src/meta/catalog.ts`（SQL 模板）+ `src/meta/registry.ts`（注册与解析）。
-- 列出类元命令复用 render 的 aligned 表格输出，保持视觉一致。
+| 元命令          | 含义 |
+|-----------------|------|
+| `\! [cmd]`      | 执行 shell 命令 (无参开子 shell)  |
+| `\cd [dir]`     | 改变工作目录 |
+| `\echo [text]`  | 写 stdout |
+| `\qecho [text]` | 写查询输出流 (受 `\o` 影响)  |
+
+REPL-only (查询缓冲/会话, `repl/shell.ts`) :
+
+| 元命令              | 含义 |
+|---------------------|------|
+| `\g [file]`         | 执行查询缓冲 (空则复用上条; 可选写文件)  |
+| `\gx`               | 执行查询缓冲并扩展显示 |
+| `\p` / `\r`         | 显示 / 清空查询缓冲 (`\p` 空缓冲回退显示上条)  |
+| `\o [file]`         | 重定向查询结果到文件 (无参回 stdout)  |
+| `\watch [sec]`      | 每 sec 秒重跑上条查询 (Ctrl-C 停止)  |
+| `\i <file>`         | 执行脚本 (honor `ON_ERROR_STOP`)  |
+| `\e`                | 外部编辑器编辑后执行 |
+| `\copy ... to/from` | 导入导出 (query-engine + formats, M4)  |
+
+启动脚本: `~/.dmsqlrc` (或 `$DMSQLRC`, 对齐 `.psqlrc`) -- 进入 REPL 前逐条执行其中的元命令/SQL.
+
+约定:
+
+- `pat` 支持 psql 风格通配 (`*`/`?` → SQL `LIKE`) , 默认按当前 schema 过滤; `S` 修饰跨所有 schema.
+- `+` 详细, `S` 系统对象两个尾部修饰可组合 (如 `\dt+`, `\dtS`) .
+- 元命令实现集中在 `src/meta/catalog.ts` (SQL 模板) + `src/meta/registry.ts` (注册与解析) + `src/meta/client.ts` (客户端命令) .
+- CLOB 列 (视图/源码定义) 按需以字符串取回: `\sv`/`\sf` 调 `runStatement(..., fetchClobAsString=true)`, 对源码列 `TEXT` 设 `fetchInfo`; 普通查询保持默认 (resultSet 下为 Lob 对象) , 避免大 CLOB 全量入内存.

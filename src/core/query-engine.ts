@@ -1,10 +1,10 @@
 /**
  * 查询引擎 - 执行 SQL
  *
- * - query(sql): 走 resultSet 游标，getRows(batch) 分批读取，返回 async 迭代器
- * - exec(sql):  DML/DDL，返回 rowsAffected
+ * - query(sql): 走 resultSet 游标, getRows(batch) 分批读取, 返回 async 迭代器
+ * - exec(sql):  DML/DDL, 返回 rowsAffected
  *
- * 判定：execute 返回含 resultSet → 查询；否则视为 DML。
+ * 判定: execute 返回含 resultSet → 查询; 否则视为 DML.
  */
 
 import dmdb from 'dmdb';
@@ -15,14 +15,19 @@ import { mapError } from './error-mapper';
 const DEFAULT_BATCH = 1000;
 
 /**
- * 执行单条语句，自动区分查询 / DML。
+ * 执行单条语句, 自动区分查询 / DML.
+ *
+ * fetchClobAsString: 仅 `\sv`/`\sf` 源码列 (CLOB) 用, 按需把该列以字符串取回;
+ * 否则 resultSet 下 CLOB 是 Lob 对象, 会渲染成 "[object Object]". 普通查询保持
+ * 默认 (Lob), 避免把大 CLOB 全量读入内存. 源码查询固定取列名 TEXT.
  */
 export async function runStatement(
   conn: Connection,
   sql: string,
   binds: unknown[] = [],
   batch = DEFAULT_BATCH,
-  autoCommit = true
+  autoCommit = true,
+  fetchClobAsString = false
 ): Promise<StatementResult> {
   const raw = conn.raw();
   let result: dmdb.Result<Row>;
@@ -31,6 +36,9 @@ export async function runStatement(
       resultSet: true,
       outFormat: dmdb.OUT_FORMAT_OBJECT,
       autoCommit,
+      ...(fetchClobAsString
+        ? { fetchInfo: { TEXT: { type: (dmdb as unknown as { STRING: number }).STRING } } }
+        : {}),
     });
   } catch (error) {
     throw mapError(error, sql);
@@ -52,7 +60,7 @@ export async function runStatement(
   };
 }
 
-/** 把 resultSet 包装为 async 迭代器，按 batch 分批 getRows，结束后关闭 */
+/** 把 resultSet 包装为 async 迭代器, 按 batch 分批 getRows, 结束后关闭 */
 async function* iterateResultSet(
   rs: dmdb.ResultSet<Row>,
   batch: number,
@@ -85,7 +93,7 @@ async function* iterateResultSet(
   }
 }
 
-/** metaData 可能是一维或二维（多结果集），M1 只取一维 */
+/** metaData 可能是一维或二维 (多结果集) , M1 只取一维 */
 function normalizeMeta(
   meta: dmdb.Result<Row>['metaData']
 ): ColumnMeta[] {

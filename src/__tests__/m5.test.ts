@@ -5,10 +5,13 @@ import {
   interpolate,
   applySetCommand,
   isSetCommand,
+  parseVarAssignment,
+  varIsOn,
+  echoesQueries,
 } from '../core/vars';
 import type { ConnectionParams, RenderOptions } from '../core/types';
 
-// --- runner 级集成测试专用: mock 掉建连与执行, 断言“不建连 / 不送 DB / 插值后的 SQL” ---
+// --- runner 级集成测试专用: mock 掉建连与执行, 断言"不建连 / 不送 DB / 插值后的 SQL" ---
 const { openMock, closeMock, runStatementMock } = vi.hoisted(() => ({
   openMock: vi.fn(),
   closeMock: vi.fn(),
@@ -20,7 +23,7 @@ vi.mock('../core/connection', () => ({
   Connection: class {
     open = openMock;
     close = closeMock;
-    raw = vi.fn();
+    raw = vi.fn(() => ({ commit: vi.fn(), rollback: vi.fn() }));
   },
   buildDSN: vi.fn(() => ''),
 }));
@@ -78,7 +81,7 @@ describe('VarStore', () => {
   });
 });
 
-describe('interpolate — :name 原样形式', () => {
+describe('interpolate - :name 原样形式', () => {
   it('替换已定义变量', () => {
     const v = new VarStore();
     v.set('foo', 'bar');
@@ -126,7 +129,7 @@ describe('interpolate — :name 原样形式', () => {
   });
 });
 
-describe('interpolate — :\'name\' 字符串字面量形式', () => {
+describe('interpolate - :\'name\' 字符串字面量形式', () => {
   it('包成 SQL 字符串', () => {
     const v = new VarStore();
     v.set('foo', 'bar');
@@ -145,7 +148,7 @@ describe('interpolate — :\'name\' 字符串字面量形式', () => {
   });
 });
 
-describe('interpolate — :"name" 标识符形式', () => {
+describe('interpolate - :"name" 标识符形式', () => {
   it('包成 SQL 标识符', () => {
     const v = new VarStore();
     v.set('t', 'my col');
@@ -164,7 +167,7 @@ describe('interpolate — :"name" 标识符形式', () => {
   });
 });
 
-describe('interpolate — lexer-aware 上下文跳过', () => {
+describe('interpolate - lexer-aware 上下文跳过', () => {
   it('单引号串内的 :var 不替换', () => {
     const v = new VarStore();
     v.set('x', 'X');
@@ -192,12 +195,12 @@ describe('interpolate — lexer-aware 上下文跳过', () => {
   it("引号内的双单引号转义后仍能正确跳出串", () => {
     const v = new VarStore();
     v.set('x', 'X');
-    // 'it''s' 是一个串；串后的 :x 应被替换
+    // 'it''s' 是一个串; 串后的 :x 应被替换
     expect(interpolate("select 'it''s', :x", v)).toBe("select 'it''s', X");
   });
 });
 
-describe('applySetCommand — \\set', () => {
+describe('applySetCommand - \\set', () => {
   it('无参列举所有变量 (已排序) ', () => {
     const v = new VarStore();
     v.set('a', '1');
@@ -252,7 +255,7 @@ describe('applySetCommand — \\set', () => {
   });
 });
 
-describe('applySetCommand — \\unset', () => {
+describe('applySetCommand - \\unset', () => {
   it('删除变量', () => {
     const v = new VarStore();
     v.set('foo', 'bar');
@@ -312,7 +315,7 @@ describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', 
     });
     expect(code).toBe(0);
     expect(runStatementMock).toHaveBeenCalledTimes(1);
-    // runStatement(conn, sql, ...) —— 第二个参数是送达 DB 的 SQL
+    // runStatement(conn, sql, ...) -- 第二个参数是送达 DB 的 SQL
     expect(runStatementMock.mock.calls[0][1]).toBe("select 'a;b' from dual");
   });
 
@@ -330,7 +333,7 @@ describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', 
     expect(sqls).toContain('select 1 from dual');
   });
 
-  it('只有 \\set / \\unset: 不建连、不送 DB', async () => {
+  it('只有 \\set / \\unset: 不建连, 不送 DB', async () => {
     const code = await run({
       params: baseParams,
       sources: ['\\set q 1', '\\unset q'],
@@ -343,5 +346,95 @@ describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', 
     expect(code).toBe(0);
     expect(openMock).not.toHaveBeenCalled();
     expect(runStatementMock).not.toHaveBeenCalled();
+  });
+
+  it('initialVars (-v) 可被 :var 插值取到', async () => {
+    await run({
+      params: baseParams,
+      sources: ["select :'name' from dual;"],
+      render: baseRender,
+      quiet: true,
+      verbose: false,
+      pager: false,
+      singleTransaction: false,
+      initialVars: { name: 'APP' },
+    });
+    expect(runStatementMock.mock.calls[0][1]).toBe("select 'APP' from dual");
+  });
+
+  it('默认出错继续 (对齐 psql): 第 1 条失败, 第 2 条仍执行, 退出码 1', async () => {
+    runStatementMock
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ kind: 'exec', rowsAffected: 0 });
+    const code = await run({
+      params: baseParams,
+      sources: ['select 1 from dual;\nselect 2 from dual;'],
+      render: baseRender,
+      quiet: true,
+      verbose: false,
+      pager: false,
+      singleTransaction: false,
+    });
+    expect(code).toBe(1);
+    expect(runStatementMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('ON_ERROR_STOP=on: 第 1 条失败即停, 不执行第 2 条', async () => {
+    runStatementMock.mockRejectedValueOnce(new Error('boom'));
+    const code = await run({
+      params: baseParams,
+      sources: ['select 1 from dual;\nselect 2 from dual;'],
+      render: baseRender,
+      quiet: true,
+      verbose: false,
+      pager: false,
+      singleTransaction: false,
+      initialVars: { ON_ERROR_STOP: 'on' },
+    });
+    expect(code).toBe(1);
+    expect(runStatementMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('-1 单事务: 即使 ON_ERROR_STOP 未置, 首错也停 (随后回滚)', async () => {
+    runStatementMock.mockRejectedValueOnce(new Error('boom'));
+    const code = await run({
+      params: baseParams,
+      sources: ['select 1 from dual;\nselect 2 from dual;'],
+      render: baseRender,
+      quiet: true,
+      verbose: false,
+      pager: false,
+      singleTransaction: true,
+    });
+    expect(code).toBe(1);
+    expect(runStatementMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('脚本能力辅助函数', () => {
+  it('parseVarAssignment: NAME=VALUE', () => {
+    expect(parseVarAssignment('x=1')).toEqual({ name: 'x', value: '1' });
+  });
+  it('parseVarAssignment: 值里含 = 只切第一个', () => {
+    expect(parseVarAssignment('a=b=c')).toEqual({ name: 'a', value: 'b=c' });
+  });
+  it('parseVarAssignment: 无 = 则空串 (对齐 psql \\set NAME)', () => {
+    expect(parseVarAssignment('FLAG')).toEqual({ name: 'FLAG', value: '' });
+  });
+  it('parseVarAssignment: 非法名抛错', () => {
+    expect(() => parseVarAssignment('1bad=x')).toThrow(/invalid variable name/);
+  });
+  it('varIsOn: on/true/1/yes 为真, 其余为假', () => {
+    expect(varIsOn('on')).toBe(true);
+    expect(varIsOn('TRUE')).toBe(true);
+    expect(varIsOn('1')).toBe(true);
+    expect(varIsOn('off')).toBe(false);
+    expect(varIsOn(undefined)).toBe(false);
+  });
+  it('echoesQueries: queries/all 为真', () => {
+    expect(echoesQueries('queries')).toBe(true);
+    expect(echoesQueries('all')).toBe(true);
+    expect(echoesQueries('none')).toBe(false);
+    expect(echoesQueries(undefined)).toBe(false);
   });
 });

@@ -1,13 +1,13 @@
 /**
  * 元命令 → DM 数据字典 SQL 构造
  *
- * DM 兼容 Oracle 数据字典（ALL_ / DBA_ / V$ 系列）。标识符默认大写。
+ * DM 兼容 Oracle 数据字典 (ALL_ / DBA_ / V$ 系列) . 标识符默认大写.
  */
 
-/** 解析 pattern：支持 schema.name、通配 * → %、? → _ */
+/** 解析 pattern: 支持 schema.name, 通配 * → %, ? → _ */
 export interface Pattern {
   owner: string;
-  /** 用于 LIKE 的名字模式（已大写）；无通配时即精确匹配 */
+  /** 用于 LIKE 的名字模式 (已大写) ; 无通配时即精确匹配 */
   like: string;
   /** 是否提供了名字部分 */
   hasName: boolean;
@@ -29,7 +29,7 @@ export function parsePattern(arg: string | undefined, defaultOwner: string): Pat
   return { owner: defaultOwner.toUpperCase(), like: toLike(a), hasName: true };
 }
 
-/** 通配转换 + 大写；同时转义 SQL 字符串字面量的单引号 */
+/** 通配转换 + 大写; 同时转义 SQL 字符串字面量的单引号 */
 function toLike(s: string): string {
   return s.replace(/\*/g, '%').replace(/\?/g, '_').toUpperCase().replace(/'/g, "''");
 }
@@ -53,12 +53,49 @@ export function listUsers(): string {
   return `SELECT USERNAME AS "Name", ACCOUNT_STATUS AS "Status" FROM DBA_USERS ORDER BY USERNAME`;
 }
 
-/** \dt 列表 */
-export function listTables(p: Pattern): string {
+/** \dt 列表 (verbose=\dt+ 附带表注释)  */
+export function listTables(p: Pattern, verbose = false): string {
+  if (verbose) {
+    return (
+      `SELECT T.OWNER AS "Schema", T.TABLE_NAME AS "Name", C.COMMENTS AS "Description" ` +
+      `FROM ALL_TABLES T ` +
+      `LEFT JOIN ALL_TAB_COMMENTS C ON C.OWNER = T.OWNER AND C.TABLE_NAME = T.TABLE_NAME ` +
+      `WHERE T.OWNER LIKE '${p.owner}' AND T.TABLE_NAME LIKE '${p.like}' ` +
+      `ORDER BY T.OWNER, T.TABLE_NAME`
+    );
+  }
   return (
     `SELECT OWNER AS "Schema", TABLE_NAME AS "Name" FROM ALL_TABLES ` +
     `WHERE OWNER LIKE '${p.owner}' AND TABLE_NAME LIKE '${p.like}' ` +
     `ORDER BY OWNER, TABLE_NAME`
+  );
+}
+
+/** \ds 序列 */
+export function listSequences(p: Pattern): string {
+  return (
+    `SELECT SEQUENCE_OWNER AS "Schema", SEQUENCE_NAME AS "Name", ` +
+    `MIN_VALUE AS "Min", MAX_VALUE AS "Max", INCREMENT_BY AS "Increment" ` +
+    `FROM ALL_SEQUENCES ` +
+    `WHERE SEQUENCE_OWNER LIKE '${p.owner}' AND SEQUENCE_NAME LIKE '${p.like}' ` +
+    `ORDER BY SEQUENCE_OWNER, SEQUENCE_NAME`
+  );
+}
+
+/** \sv <view> 视图定义 (ALL_VIEWS.TEXT, 单行整段)  */
+export function showView(owner: string, name: string): string {
+  return (
+    `SELECT TEXT FROM ALL_VIEWS ` +
+    `WHERE OWNER = '${lit(owner)}' AND VIEW_NAME = '${lit(name)}'`
+  );
+}
+
+/** \sf <func> 函数/过程源码 (ALL_SOURCE, 按行号顺序拼接)  */
+export function showFunction(owner: string, name: string): string {
+  return (
+    `SELECT TEXT FROM ALL_SOURCE ` +
+    `WHERE OWNER = '${lit(owner)}' AND NAME = '${lit(name)}' ` +
+    `AND TYPE IN ('FUNCTION','PROCEDURE') ORDER BY LINE`
   );
 }
 

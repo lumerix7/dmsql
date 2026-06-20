@@ -21,7 +21,8 @@ import { CliError } from '../core/error-mapper';
 import { renderResult } from '../render';
 import { runMeta } from '../meta/registry';
 import { parseCopy, runCopy } from '../meta/copy';
-import { VarStore, interpolate, applySetCommand } from '../core/vars';
+import { VarStore, interpolate, applySetCommand, varIsOn, echoesQueries } from '../core/vars';
+import { isClientCommand, runClientCommand } from '../meta/client';
 import { applyPset } from './pset';
 import {
   SQL_KEYWORDS,
@@ -50,6 +51,8 @@ export interface ReplDeps {
   label: string;
   /** 客户端版本号 (REPL 首行, 对齐 psql 版本行) */
   clientVersion: string;
+  /** -v/--variable 等预置变量 (含 ECHO / ECHO_HIDDEN / ON_ERROR_STOP 等控制变量)  */
+  initialVars?: Record<string, string>;
 }
 
 export async function runRepl(deps: ReplDeps): Promise<number> {
@@ -57,11 +60,20 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let label = deps.label;
   let render = deps.render;
   let timing = false;
+  // \o 重定向的查询输出流 (null = stdout) ; lastSql 供 \watch / \g 空缓冲复用
+  let queryOutStream: fs.WriteStream | null = null;
+  let lastSql = '';
+  let watching = false; // \watch 进行中: 忽略 line 事件, 靠 rl 'SIGINT' 退出
+  const qout = (): NodeJS.WritableStream => queryOutStream ?? process.stdout;
   // 提示符角色字符: 超管 (SYSDBA) 用 '#', 普通用户用 '>' (对齐 psql)
   let promptChar: '>' | '#' = isSuperuser(params.user) ? '#' : '>';
 
-  // psql 风格变量 (\set / :var) : 随 REPL 会话存在, 预种自动变量, \c 切换后重种
+  // psql 风格变量 (\set / :var) : 随 REPL 会话存在, 预种自动变量, \c 切换后重种;
+  // 再叠加 -v/--variable 等 CLI 预置变量 (覆盖自动变量) .
   const vars = new VarStore(params);
+  if (deps.initialVars) {
+    for (const [k, v] of Object.entries(deps.initialVars)) vars.set(k, v);
+  }
 
   let conn = new Connection(params);
   let opened = false;
@@ -130,6 +142,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     historySize: 1000,
   });
   loadHistory(rl);
+  rl.pause(); // 暂停直到 .dmsqlrc 跑完, 再显示首个提示符
 
   printWelcome(deps.clientVersion, serverVersion);
 
@@ -139,11 +152,9 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   const setPrompt = () =>
     rl.setPrompt(promptFor(params.schema || label, buffer.length > 0, promptChar));
 
-  setPrompt();
-  rl.prompt();
-
   return await new Promise<number>((resolve) => {
     rl.on('line', async (line) => {
+      if (watching) return; // \watch 期间忽略输入行 (仅 Ctrl-C 经 rl 'SIGINT' 生效)
       rl.pause();
       try {
         await handleLine(line);
@@ -161,6 +172,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
 
     rl.on('close', async () => {
       saveHistory(rl);
+      if (queryOutStream) await endStream(queryOutStream);
       await conn.close();
       process.stdout.write('\n');
       resolve(0);
@@ -173,8 +185,9 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         process.stdout.write(chalk.gray(HELP_INTRO + '\n'));
         return;
       }
-      // 空 buffer 下的元命令 (整行)
-      if (buffer.length === 0 && line.trimStart().startsWith('\\')) {
+      // 行首反斜杠 = 元命令, 立即处理 (缓冲区交给 \g \p \r 等使用).
+      // 但跳过处于未闭合字符串/标识符/块注释中的行 (避免把其中以 \ 开头的行误判为元命令).
+      if (line.trimStart().startsWith('\\') && !inOpenQuoteOrComment(buffer)) {
         const stop = await handleMeta(line.trim());
         if (stop) rl.close();
         return;
@@ -188,15 +201,25 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       buffer = remainder.trim() ? remainder : '';
     }
 
-    async function execSql(sql: string): Promise<void> {
+    async function execSql(
+      sql: string,
+      execOpts: { out?: NodeJS.WritableStream; expanded?: boolean } = {}
+    ): Promise<void> {
       // 插值在切分之后 (splitWithRemainder 已按 ; 拆好) , 变量值里的 ; 不会改写边界.
-      // execSql 是 REPL 所有 SQL 的唯一汇聚点, 覆盖 handleLine / \i / \e.
+      // execSql 是 REPL 所有 SQL 的唯一汇聚点, 覆盖 handleLine / \i / \e / \g / \watch.
       const interp = interpolate(sql, vars);
+      // ECHO=queries/all: 回显发往服务器的 SQL (走 stderr, 保持 stdout 仅数据)
+      if (echoesQueries(vars.get('ECHO'))) {
+        process.stderr.write(chalk.gray(interp + '\n'));
+      }
       await ensureOpen();
+      lastSql = sql; // 供 \watch / \g 复用: 存插值前文本, 复跑时再插值 (避免二次替换)
       const start = Date.now();
       const result = await runStatement(conn, interp);
+      const out = execOpts.out ?? qout(); // \o 重定向 / \g 一次性文件
+      const r = execOpts.expanded ? { ...render, expanded: true } : render; // \gx 一次性扩展
       if (result.kind === 'query') {
-        await renderResult(result, render, process.stdout);
+        await renderResult(result, r, out);
       } else {
         process.stdout.write(chalk.gray(`${result.rowsAffected} row(s) affected\n`));
       }
@@ -207,6 +230,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
 
     /** 处理元命令, 返回 true 表示退出 REPL */
     async function handleMeta(input: string): Promise<boolean> {
+      // \! \cd \echo \qecho: 客户端侧, 不送 DB (\qecho 写当前查询输出流, 受 \o 影响)
+      if (isClientCommand(input)) {
+        runClientCommand(input, qout(), vars);
+        return false;
+      }
+
       const body = input.replace(/^\\/, '');
       const parts = body.split(/\s+/);
       const cmd = parts[0] ?? '';
@@ -216,6 +245,75 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         case 'q':
         case 'quit':
           return true;
+        case 'g':
+        case 'gx': {
+          // 执行当前查询缓冲 (空则复用上条) ; \gx 本次扩展显示; 可选输出到文件
+          const sqlText = buffer.trim() || lastSql;
+          buffer = '';
+          if (!sqlText) {
+            process.stdout.write(chalk.gray('(empty query buffer)\n'));
+            return false;
+          }
+          const expanded = cmd === 'gx';
+          if (arg) {
+            let ws: fs.WriteStream;
+            try {
+              ws = await openOutFile(arg);
+            } catch (error) {
+              printError(error);
+              return false;
+            }
+            try {
+              for (const s of splitStatements(sqlText)) {
+                if (s.trim()) await execSql(s, { out: ws, expanded });
+              }
+            } finally {
+              await endStream(ws);
+            }
+            process.stderr.write(chalk.gray(`(results -> ${arg})\n`));
+          } else {
+            for (const s of splitStatements(sqlText)) {
+              if (s.trim()) await execSql(s, { expanded });
+            }
+          }
+          return false;
+        }
+        case 'p': {
+          const b = buffer.trim() ? buffer : lastSql;
+          process.stdout.write((b || 'Query buffer is empty.') + '\n');
+          return false;
+        }
+        case 'r':
+        case 'reset':
+          buffer = '';
+          process.stdout.write(chalk.gray('Query buffer reset (cleared).\n'));
+          return false;
+        case 'o': {
+          // \o <file> 重定向查询输出; \o 无参回到 stdout
+          if (queryOutStream) {
+            await endStream(queryOutStream);
+            queryOutStream = null;
+          }
+          if (arg) {
+            try {
+              const ws = await openOutFile(arg);
+              ws.on('error', () => {
+                if (queryOutStream === ws) queryOutStream = null; // 写入期出错则回退 stdout
+              });
+              queryOutStream = ws;
+              process.stderr.write(chalk.gray(`(query output -> ${arg})\n`));
+            } catch (error) {
+              printError(error);
+              process.stderr.write(chalk.gray('(query output -> stdout)\n'));
+            }
+          } else {
+            process.stderr.write(chalk.gray('(query output -> stdout)\n'));
+          }
+          return false;
+        }
+        case 'watch':
+          await watchQuery(arg ? Number(arg) : undefined);
+          return false;
         case 'timing':
           timing = arg === undefined ? !timing : /^(on|true|1|yes)$/i.test(arg);
           process.stdout.write(chalk.gray(`timing: ${timing ? 'on' : 'off'}\n`));
@@ -232,7 +330,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         }
         case 'set':
         case 'unset': {
-          // \set [name [value]] / \unset name —— 本地变量, 不送 DB
+          // \set [name [value]] / \unset name -- 本地变量, 不送 DB
           const { message } = applySetCommand(input, vars);
           process.stdout.write(chalk.gray(message + '\n'));
           return false;
@@ -254,18 +352,77 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           await editAndRun();
           return false;
         default: {
-          // 字典/文本类元命令交给 runMeta
+          // 字典/文本/源码类元命令交给 runMeta
           const r = runMeta(input, { params });
           if (r.type === 'quit') return true;
           if (r.type === 'text') {
             process.stdout.write(r.text + '\n');
             return false;
           }
+          // ECHO_HIDDEN=on: 回显 \d* 等元命令生成的字典 SQL
+          if (varIsOn(vars.get('ECHO_HIDDEN'))) {
+            process.stderr.write(chalk.gray(r.sql + '\n'));
+          }
           await ensureOpen();
-          const result = await runStatement(conn, r.sql);
-          if (result.kind === 'query') await renderResult(result, render, process.stdout);
+          const result = await runStatement(conn, r.sql, [], undefined, true, r.type === 'source');
+          if (r.type === 'source') {
+            // \sf / \sv: 单列文本逐行原样输出 (受 \o 影响)
+            if (result.kind === 'query') {
+              let any = false;
+              for await (const row of result.rows) {
+                qout().write(String(Object.values(row)[0] ?? ''));
+                any = true;
+              }
+              qout().write(any ? '\n' : '-- not found\n');
+            }
+          } else if (result.kind === 'query') {
+            await renderResult(result, render, qout());
+          }
           return false;
         }
+      }
+    }
+
+    /** \watch: 每 sec 秒重跑上条查询, 直到 Ctrl-C */
+    async function watchQuery(seconds?: number): Promise<void> {
+      if (!lastSql) throw new Error('\\watch: no previous query to watch');
+      const interval = Math.max(1, Number.isFinite(seconds) ? (seconds as number) : 2);
+      const sql = lastSql;
+      let stop = false;
+      let wake: (() => void) | null = null;
+      const onSig = (): void => {
+        stop = true;
+        if (wake) wake();
+      };
+      // readline raw 模式下 Ctrl-C 不发进程 SIGINT, 而是触发 rl 的 'SIGINT' 事件.
+      // line 处理器在 await 期间已 pause, 需 resume 才能读到按键; watching 标志屏蔽误触发的 line.
+      watching = true;
+      rl.on('SIGINT', onSig);
+      rl.resume();
+      try {
+        while (!stop) {
+          process.stdout.write(
+            chalk.gray(`--- ${new Date().toLocaleString()} (every ${interval}s, Ctrl-C to stop) ---\n`)
+          );
+          try {
+            await execSql(sql);
+          } catch (error) {
+            printError(error);
+          }
+          if (stop) break;
+          await new Promise<void>((res) => {
+            const t = setTimeout(res, interval * 1000);
+            wake = () => {
+              clearTimeout(t);
+              res();
+            };
+          });
+          wake = null;
+        }
+      } finally {
+        rl.removeListener('SIGINT', onSig);
+        watching = false;
+        rl.pause(); // 回到 line 处理器期望的 paused 状态
       }
     }
 
@@ -291,16 +448,22 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     async function runScriptFile(file?: string): Promise<void> {
       if (!file) throw new Error('\\i requires a file path');
       const text = fs.readFileSync(file, 'utf8');
-      // 与非交互 -f 一致: 脚本里可混 SQL 与元命令 (含 \copy)
+      // 与非交互 -f 一致: 脚本里可混 SQL 与元命令 (含 \copy).
+      // 默认出错继续 (对齐 psql ON_ERROR_STOP=off); 置 ON_ERROR_STOP 时首错即停.
       for (const item of extractItems([text])) {
-        if (item.kind === 'meta') {
-          const stop = await handleMeta(item.text);
-          if (stop) {
-            rl.close();
-            return;
+        try {
+          if (item.kind === 'meta') {
+            const stop = await handleMeta(item.text);
+            if (stop) {
+              rl.close();
+              return;
+            }
+          } else if (item.text.trim()) {
+            await execSql(item.text);
           }
-        } else if (item.text.trim()) {
-          await execSql(item.text);
+        } catch (error) {
+          printError(error);
+          if (varIsOn(vars.get('ON_ERROR_STOP'))) return;
         }
       }
     }
@@ -317,6 +480,39 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         if (sql.trim()) await execSql(sql);
       }
     }
+
+    /** 启动: 先跑 .dmsqlrc (对齐 .psqlrc) , 再显示首个提示符 */
+    async function startup(): Promise<void> {
+      const rc = process.env.DMSQLRC || path.join(os.homedir(), '.dmsqlrc');
+      let text: string | null = null;
+      try {
+        text = fs.readFileSync(rc, 'utf8');
+      } catch {
+        text = null; // 不存在则跳过
+      }
+      if (text !== null) {
+        for (const item of extractItems([text])) {
+          try {
+            if (item.kind === 'meta') {
+              const stop = await handleMeta(item.text);
+              if (stop) {
+                rl.close();
+                return;
+              }
+            } else if (item.text.trim()) {
+              await execSql(item.text);
+            }
+          } catch (error) {
+            printError(error); // rc 出错不阻断进入 REPL
+          }
+        }
+      }
+      setPrompt();
+      rl.resume();
+      rl.prompt();
+    }
+
+    void startup();
   });
 }
 
@@ -327,6 +523,83 @@ function isSuperuser(user: string): boolean {
 
 function promptFor(label: string, continuation: boolean, char: '>' | '#'): string {
   return `${label}${continuation ? '-' : '='}${char} `;
+}
+
+/**
+ * 缓冲区是否停在未闭合上下文内 (单引号串 / 双引号标识符 / 块注释) ,
+ * 决定下一行行首 `\` 是否当元命令. '' 与 "" 双写视为转义; -- 行注释到行尾即止, 不跨行.
+ */
+function inOpenQuoteOrComment(s: string): boolean {
+  let inS = false; // 单引号字符串
+  let inD = false; // 双引号标识符
+  let inBlock = false; // 块注释 /* */
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inBlock) {
+      if (c === '*' && s[i + 1] === '/') {
+        inBlock = false;
+        i++;
+      }
+      continue;
+    }
+    if (inS) {
+      if (c === "'") {
+        if (s[i + 1] === "'") i++; // 双写转义
+        else inS = false;
+      }
+      continue;
+    }
+    if (inD) {
+      if (c === '"') {
+        if (s[i + 1] === '"') i++; // 双写转义
+        else inD = false;
+      }
+      continue;
+    }
+    // 普通上下文
+    if (c === "'") inS = true;
+    else if (c === '"') inD = true;
+    else if (c === '/' && s[i + 1] === '*') {
+      inBlock = true;
+      i++;
+    } else if (c === '-' && s[i + 1] === '-') {
+      // 行注释到行尾即止; 缓冲区按行累积, 行注释不跨行
+      const nl = s.indexOf('\n', i + 2);
+      if (nl === -1) break;
+      i = nl;
+    }
+  }
+  return inS || inD || inBlock;
+}
+
+/**
+ * 打开输出文件流, 并在 'open' 前就捕获打开错误 (路径不存在/无权限/是目录等) ,
+ * 失败时 reject 而非让未监听的 'error' 事件崩溃整个 REPL 进程. 打开成功后再挂持久
+ * error 处理器, 应对写入期出错 (如磁盘满) .
+ */
+function openOutFile(p: string): Promise<fs.WriteStream> {
+  return new Promise((resolve, reject) => {
+    const ws = fs.createWriteStream(p);
+    const onErr = (e: Error): void => reject(e);
+    ws.once('error', onErr);
+    ws.once('open', () => {
+      ws.removeListener('error', onErr);
+      ws.on('error', (e) => printError(e)); // 打开后出错不崩溃
+      resolve(ws);
+    });
+  });
+}
+
+/** 结束并关闭写流, 等到真正 close (出错的流也会 close) , 已关闭则直接返回.  */
+function endStream(ws: fs.WriteStream): Promise<void> {
+  return new Promise((r) => {
+    if (ws.destroyed || ws.closed) {
+      r();
+      return;
+    }
+    ws.once('close', () => r());
+    ws.end();
+  });
 }
 
 /** 错误输出 (REPL 内与建连失败共用)  */

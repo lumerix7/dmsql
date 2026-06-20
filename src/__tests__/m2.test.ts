@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Writable } from 'stream';
 import { runMeta, isMetaCommand } from '../meta/registry';
 import { parsePattern } from '../meta/catalog';
+import { isClientCommand, runClientCommand } from '../meta/client';
 import { extractItems } from '../runner';
 import { renderAligned, renderExpanded } from '../render/table';
 import type { ColumnMeta, ConnectionParams, RenderOptions, Row } from '../core/types';
@@ -48,7 +49,7 @@ describe('isMetaCommand', () => {
 });
 
 describe('parsePattern', () => {
-  it('无参数按默认 owner，匹配全部', () => {
+  it('无参数按默认 owner, 匹配全部', () => {
     expect(parsePattern(undefined, 'app')).toEqual({ owner: 'APP', like: '%', hasName: false });
   });
   it('通配 * ? 转 % _ 并大写', () => {
@@ -61,7 +62,7 @@ describe('parsePattern', () => {
 });
 
 describe('runMeta 分派', () => {
-  it('\\dt 生成 ALL_TABLES 查询，按当前 schema 过滤', () => {
+  it('\\dt 生成 ALL_TABLES 查询, 按当前 schema 过滤', () => {
     const r = runMeta('\\dt', ctx);
     expect(r.type).toBe('query');
     if (r.type === 'query') {
@@ -91,8 +92,77 @@ describe('runMeta 分派', () => {
   it('开关类命令抛错指向 REPL', () => {
     expect(() => runMeta('\\x', ctx)).toThrow(/interactive-only/);
   });
+  it('REPL 缓冲类命令在非交互下抛 interactive-only', () => {
+    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\o', '\\watch']) {
+      expect(() => runMeta(c, ctx)).toThrow(/interactive-only/);
+    }
+  });
   it('未知命令抛错', () => {
     expect(() => runMeta('\\zzz', ctx)).toThrow(/unknown meta-command/);
+  });
+
+  it('\\ds 生成 ALL_SEQUENCES 查询', () => {
+    const r = runMeta('\\ds', ctx);
+    expect(r.type).toBe('query');
+    if (r.type === 'query') expect(r.sql).toContain('ALL_SEQUENCES');
+  });
+  it('\\dt+ 含表注释 (ALL_TAB_COMMENTS)', () => {
+    const r = runMeta('\\dt+', ctx);
+    if (r.type === 'query') expect(r.sql).toContain('ALL_TAB_COMMENTS');
+  });
+  it('\\dtS 跨所有 schema (owner LIKE %)', () => {
+    const r = runMeta('\\dtS', ctx);
+    if (r.type === 'query') expect(r.sql).toContain("OWNER LIKE '%'");
+  });
+  it('\\sv 返回 source 类型, 查 ALL_VIEWS.TEXT', () => {
+    const r = runMeta('\\sv myview', ctx);
+    expect(r.type).toBe('source');
+    if (r.type === 'source') {
+      expect(r.sql).toContain('ALL_VIEWS');
+      expect(r.sql).toContain("VIEW_NAME = 'MYVIEW'");
+    }
+  });
+  it('\\sf 返回 source 类型, 按 LINE 排序', () => {
+    const r = runMeta('\\sf sys.myfunc', ctx);
+    expect(r.type).toBe('source');
+    if (r.type === 'source') {
+      expect(r.sql).toContain('ALL_SOURCE');
+      expect(r.sql).toContain("OWNER = 'SYS'");
+      expect(r.sql).toContain("NAME = 'MYFUNC'");
+      expect(r.sql).toContain('ORDER BY LINE');
+    }
+  });
+  it('\\sf / \\sv 缺名抛错', () => {
+    expect(() => runMeta('\\sf', ctx)).toThrow(/requires/);
+    expect(() => runMeta('\\sv', ctx)).toThrow(/requires/);
+  });
+});
+
+describe('客户端命令 \\! \\cd \\echo \\qecho', () => {
+  it('isClientCommand 识别', () => {
+    for (const c of ['\\! ls', '\\!ls', '\\cd /tmp', '\\echo hi', '\\qecho hi']) {
+      expect(isClientCommand(c)).toBe(true);
+    }
+    expect(isClientCommand('\\dt')).toBe(false);
+    expect(isClientCommand('select 1')).toBe(false);
+  });
+  it('\\echo 写 stdout, 返回 true', async () => {
+    const qbuf = await capture(async (out) => {
+      // \echo 走 process.stdout, 不进 qout; 这里只验证返回 true 与 qout 不被写
+      expect(runClientCommand('\\echo hello', out)).toBe(true);
+    });
+    expect(qbuf).toBe(''); // echo 不写 query 输出流
+  });
+  it('\\qecho 写 query 输出流 (受 \\o 影响的那个)', async () => {
+    const qbuf = await capture(async (out) => {
+      expect(runClientCommand('\\qecho data', out)).toBe(true);
+    });
+    expect(qbuf).toBe('data\n');
+  });
+  it('非客户端命令返回 false', async () => {
+    await capture(async (out) => {
+      expect(runClientCommand('\\dt', out)).toBe(false);
+    });
   });
 });
 
@@ -136,7 +206,7 @@ describe('border 渲染', () => {
 });
 
 describe('expanded 渲染', () => {
-  it('每列一行，含 RECORD 头', async () => {
+  it('每列一行, 含 RECORD 头', async () => {
     const text = await capture((out) =>
       renderExpanded(cols, gen([{ ID: 1, NAME: 'a' }]), baseOpts, out)
     );

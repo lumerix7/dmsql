@@ -1,6 +1,6 @@
 # 分期落地 (Roadmap)
 
-## M1 —— 非交互核心 (当前)
+## M1 -- 非交互核心 (当前)
 
 打通一条最小可跑链路: 连接 → 执行 → 渲染.
 
@@ -13,18 +13,18 @@
 - [x] `render/`: aligned 表格 + csv / tsv / json + `-A/-t/-F/-o`
 - [x] `cli.ts` + `runner.ts`: `-c` / `-f` / stdin 管道
 
-## M2 —— 元命令 + pager (当前)
+## M2 -- 元命令 + pager (当前)
 
 - [x] `meta/catalog.ts` + `meta/registry.ts`: `\l \dn \du \dt \dv \di \df \d \d+ \conninfo \? \q`
 - [x] runner 行级分离 SQL / 元命令 (`extractItems`) , 惰性建连 (`\? \conninfo` 离线可用)
 - [x] pager (`$PAGER`, 默认 `less -FSRX`) , TTY 检测, EPIPE 容错
-- [x] `\x` 扩展显示 (`-P expanded=on` / `renderExpanded`) 、`-P border=0|1|2`、`-P pager=on|off`
+- [x] `\x` 扩展显示 (`-P expanded=on` / `renderExpanded`) , `-P border=0|1|2`, `-P pager=on|off`
 - [ ] sql-splitter 完善 PL-SQL 块识别 (留待)
 - [ ] 开关类 `\timing` / `\pset` / `\set` (随 REPL 状态, 移至 M3)
 
-## M3 —— REPL (当前)
+## M3 -- REPL (当前)
 
-- [x] `repl/shell.ts`: 多行累积 (`splitWithRemainder`) 、续行提示符 `label-> `
+- [x] `repl/shell.ts`: 多行累积 (`splitWithRemainder`) , 续行提示符 `label-> `
 - [x] `repl/completer.ts`: 关键字 + 表名 (字典缓存) + 元命令 + 连接别名补全
 - [x] 有状态元命令: `\timing` / `\x` / `\pset` (`repl/pset.ts`) / `\c` 切换连接 / `\i` 脚本 / `\e` 外部编辑器
 - [x] `~/.dm_history` 历史持久化
@@ -32,7 +32,7 @@
 - [ ] REPL 内分页 (pager 与 readline 协作, 留待)
 - [x] `\set` / `\unset` 变量系统 (`:var` lexer-aware 插值, 见 `core/vars.ts`; M5-a)
 
-## M4 —— 增强 (当前)
+## M4 -- 增强 (当前)
 
 - [x] `\copy <table|(query)> to/from <file> [csv|tsv] [header]` (`meta/copy.ts`, 客户端导入导出)
 - [x] `-1 --single-transaction` (`runStatement` autoCommit 串接 + commit/rollback)
@@ -41,6 +41,15 @@
 - [x] 配置支持 YAML (优先) / JSON, 全局 `~/.config/dmsql/config.{yaml,json}`
 - [x] 修复: 多个 `-c` 之间的语句边界 (`extractItems` 每来源 flush)
 - [x] SEA 单文件可执行打包脚本 (`scripts/build-sea.mjs`, 实验性, 本机构建)
-- [ ] 迁移命令 (封装 DM 的 dexp/dimp 导入导出) —— 体量大、依赖外部工具与实库, 单列后续里程碑
+- [ ] 迁移命令 (封装 DM 的 dexp/dimp 导入导出) -- 体量大, 依赖外部工具与实库, 单列后续里程碑
 - [x] `\set` 变量系统 (M5-a, `core/vars.ts`: `:name`/`:'name'`/`:"name"` 插值 + 自动变量)
 - [ ] REPL 内分页 (pager 与 readline 协作)
+
+## M5 -- 脚本能力 (对齐 psql)
+
+- [x] `-v` / `--variable` / `--set NAME=VALUE`: 命令行预置变量 (供 `:name` 插值, 含控制变量)
+- [x] `ON_ERROR_STOP`: 默认出错继续 (对齐 psql, 退出码仍为 1); `on` 或 `-1` 时首错即停
+- [x] `-e` / `--echo-queries` (`ECHO=queries`) , `-E` / `--echo-hidden` (`ECHO_HIDDEN`); 回显走 stderr
+- [x] 高频客户端命令: `\g` `\gx` `\p` `\r` `\o` `\!` `\cd` `\echo` `\qecho` `\watch`
+- [x] 对象内省: `\ds` `\sf` `\sv` `\dt+` `\dtS` (CLOB 定义按需经 `fetchInfo` 转字符串, 仅 `\sv`/`\sf`)
+- [x] `.dmsqlrc` 启动脚本 (对齐 `.psqlrc`, 支持 `$DMSQLRC` 覆盖)

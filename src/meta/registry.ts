@@ -2,7 +2,7 @@
  * 元命令注册与分派 (psql 反斜杠命令)
  *
  * M2: 非交互模式 (-c/-f) 下支持字典查询类与 \conninfo / \? / \q.
- * 开关类 (\timing \x \pset \c) 为 REPL (M3) 持久状态；\set / \unset 见 core/vars.ts (两路通用) .
+ * 开关类 (\timing \x \pset \c) 为 REPL (M3) 持久状态; \set / \unset 见 core/vars.ts (两路通用) .
  */
 
 import type { ConnectionParams } from '../core/types';
@@ -15,16 +15,20 @@ import {
   listViews,
   listIndexes,
   listFunctions,
+  listSequences,
   describeTable,
+  showView,
+  showFunction,
 } from './catalog';
 
 export interface MetaContext {
   params: ConnectionParams;
 }
 
-/** 元命令结果: 跑一条查询并渲染 / 直接输出文本 / 停止执行 */
+/** 元命令结果: 跑查询并渲染 / 跑查询按源码原样输出 / 直接输出文本 / 停止执行 */
 export type MetaResult =
   | { type: 'query'; sql: string }
+  | { type: 'source'; sql: string }
   | { type: 'text'; text: string }
   | { type: 'quit' };
 
@@ -40,14 +44,18 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
   let cmd = parts[0] ?? '';
   const arg = parts.slice(1).join(' ').trim() || undefined;
 
-  // 处理 + 详细标记, 如 \d+ \dt+
+  // 处理尾部修饰: + 详细 (如 \d+ \dt+) , S 系统对象 (如 \dtS) , 可组合任意顺序
   let verbose = false;
-  if (cmd.endsWith('+')) {
-    verbose = true;
+  let systemObjects = false;
+  while (cmd.length > 1 && (cmd.endsWith('+') || cmd.endsWith('S'))) {
+    if (cmd.endsWith('+')) verbose = true;
+    else systemObjects = true;
     cmd = cmd.slice(0, -1);
   }
 
   const owner = (ctx.params.schema || ctx.params.user).toUpperCase();
+  // S 修饰: 跨所有 schema (含系统 SYS 等) ; 否则默认当前 schema
+  const defOwner = systemObjects ? '%' : owner;
 
   switch (cmd) {
     case 'l':
@@ -58,13 +66,31 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'du':
       return { type: 'query', sql: listUsers() };
     case 'dt':
-      return { type: 'query', sql: listTables(parsePattern(arg, owner)) };
+      return { type: 'query', sql: listTables(parsePattern(arg, defOwner), verbose) };
     case 'dv':
-      return { type: 'query', sql: listViews(parsePattern(arg, owner)) };
+      return { type: 'query', sql: listViews(parsePattern(arg, defOwner)) };
     case 'di':
-      return { type: 'query', sql: listIndexes(parsePattern(arg, owner)) };
+      return { type: 'query', sql: listIndexes(parsePattern(arg, defOwner)) };
     case 'df':
-      return { type: 'query', sql: listFunctions(parsePattern(arg, owner)) };
+      return { type: 'query', sql: listFunctions(parsePattern(arg, defOwner)) };
+    case 'ds':
+      return { type: 'query', sql: listSequences(parsePattern(arg, defOwner)) };
+    case 'sv': {
+      if (!arg) throw new Error('\\sv requires a view name');
+      const dot = arg.indexOf('.');
+      return {
+        type: 'source',
+        sql: showView(dot >= 0 ? arg.slice(0, dot) : owner, dot >= 0 ? arg.slice(dot + 1) : arg),
+      };
+    }
+    case 'sf': {
+      if (!arg) throw new Error('\\sf requires a function/procedure name');
+      const dot = arg.indexOf('.');
+      return {
+        type: 'source',
+        sql: showFunction(dot >= 0 ? arg.slice(0, dot) : owner, dot >= 0 ? arg.slice(dot + 1) : arg),
+      };
+    }
     case 'd': {
       if (!arg) {
         // \d 无参: 列出表
@@ -81,13 +107,20 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'q':
     case 'quit':
       return { type: 'quit' };
-    // 开关类: REPL (M3) 才有持久状态 (\set/\unset 在 runner/shell 提前拦截, 不经过此处)
+    // 开关/缓冲类: REPL (M3) 才有持久状态 (\set/\unset 在 runner/shell 提前拦截, 不经过此处)
     case 'x':
     case 'timing':
     case 'pset':
     case 'c':
     case 'connect':
-      throw new Error(`\\${cmd} is interactive-only (REPL); in non-interactive mode use the matching CLI flag (e.g. -P, -C)`);
+    case 'g':
+    case 'gx':
+    case 'p':
+    case 'r':
+    case 'reset':
+    case 'o':
+    case 'watch':
+      throw new Error(`\\${cmd} is interactive-only (REPL); in non-interactive mode use the matching CLI flag (e.g. -P, -C, -o)`);
     default:
       throw new Error(`unknown meta-command: \\${cmd} (try \\? for the list)`);
   }
@@ -104,16 +137,28 @@ function helpText(): string {
     '  \\l                list databases',
     '  \\dn               list schemas',
     '  \\du               list users',
-    '  \\dt [pat]         list tables',
+    '  \\dt[+S] [pat]     list tables (+ comments, S all schemas)',
     '  \\dv [pat]         list views',
     '  \\di [pat]         list indexes',
     '  \\df [pat]         list functions/procedures',
+    '  \\ds [pat]         list sequences',
     '  \\d  [pat]         list tables / describe table (\\d <table>)',
     '  \\d+ <table>       describe table (with comments)',
+    '  \\sv <view>        show view definition',
+    '  \\sf <func>        show function/procedure source',
     '  \\conninfo         current connection info',
+    '  \\! [cmd]          run shell command (no arg: subshell)',
+    '  \\cd [dir]         change working directory',
+    '  \\echo [text]      write text to stdout',
+    '  \\qecho [text]     write text to query output (honors \\o)',
     '  \\?                this help',
     '  \\q                quit / stop remaining execution',
     'REPL-only:',
+    '  \\g [file]         execute query buffer (optionally to file)',
+    '  \\gx              execute query buffer with expanded output',
+    '  \\p / \\r          show / reset the query buffer',
+    '  \\o [file]         redirect query results to file (no arg: back to stdout)',
+    '  \\watch [sec]      re-run last query every sec (Ctrl-C to stop)',
     '  \\timing [on|off]  toggle execution timing',
     '  \\x [on|off]       expanded display (one column per line)',
     '  \\pset key [val]   set print option (format|null|fieldsep|border|expanded|tuples_only)',
@@ -127,6 +172,7 @@ function helpText(): string {
     "  :'name'           substitute as SQL string literal",
     '  :"name"           substitute as SQL identifier',
     '  auto vars         USER HOST PORT SCHEMA (DBNAME = SCHEMA alias)',
+    '  ctrl vars         ON_ERROR_STOP, ECHO=queries|all, ECHO_HIDDEN (set via \\set or -v)',
     '  pat supports schema.name and wildcards * ? (filters by current schema; identifiers matched uppercase)',
   ].join('\n');
 }

@@ -12,8 +12,11 @@ export const SQL_KEYWORDS = [
 ];
 
 export const META_COMMANDS = [
-  '\\l', '\\dn', '\\du', '\\dt', '\\dv', '\\di', '\\df', '\\d', '\\d+',
+  '\\l', '\\dn', '\\du', '\\dt', '\\dv', '\\di', '\\df', '\\ds', '\\d', '\\d+',
+  '\\sf', '\\sv',
   '\\conninfo', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\c', '\\i', '\\e',
+  '\\g', '\\gx', '\\p', '\\r', '\\o', '\\watch',
+  '\\!', '\\cd', '\\echo', '\\qecho',
   '\\?', '\\q',
 ];
 
@@ -24,7 +27,7 @@ export interface CompletionSources {
   aliases: string[];
 }
 
-/** 纯函数：给定输入行，返回补全候选与被补全的 token */
+/** 纯函数: 给定输入行, 返回补全候选与被补全的 token */
 export function getCompletions(
   line: string,
   src: CompletionSources
@@ -34,7 +37,7 @@ export function getCompletions(
   // 元命令上下文
   if (trimmed.startsWith('\\')) {
     const parts = trimmed.split(/\s+/);
-    // "\c <alias>"：补全连接别名
+    // "\c <alias>": 补全连接别名
     if (parts.length > 1 && (parts[0] === '\\c' || parts[0] === '\\connect')) {
       const token = parts[parts.length - 1];
       return { matches: filterPrefix(src.aliases, token), token };
@@ -43,7 +46,7 @@ export function getCompletions(
     return { matches: filterPrefix(src.metaCommands, parts[0]), token: parts[0] };
   }
 
-  // SQL 上下文：补全最后一个词（关键字 + 表名）
+  // SQL 上下文: 补全最后一个词 (关键字 + 表名)
   const m = line.match(/[\w$.]*$/);
   const token = m ? m[0] : '';
   if (!token) return { matches: [], token: '' };

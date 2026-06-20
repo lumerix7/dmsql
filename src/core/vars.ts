@@ -5,14 +5,14 @@
  * - interpolate: lexer-aware 文本插值, 支持 :name / :'name' / :"name"
  * - applySetCommand: 解析并执行 \set / \unset, 就地改 vars
  *
- * 插值的上下文跳过 (单/双引号、-- 行注释、C 风格块注释) 必须与
- * core/sql-splitter.ts 的 splitWithRemainder 保持一致 —— 改一处须同步另一处.
+ * 插值的上下文跳过 (单/双引号, -- 行注释, C 风格块注释) 必须与
+ * core/sql-splitter.ts 的 splitWithRemainder 保持一致 -- 改一处须同步另一处.
  * DM 不使用 dollar-quoting, 故与 splitter 保持同等范围 (不处理 $$...$$ / q'[...]') .
  *
  * ⚠️ DM (Oracle 系) 也用 :name / :1 作为绑定参数占位符, 与 psql :name 变量语法冲突.
  * 本工具当前未启用绑定参数 (runStatement 恒以空 binds 调用) , 且未定义的 :name 会原样
  * 透传给 DM; 仅当存在同名 psql 变量时变量才生效. 使用时请让变量名与绑定名错开.
- * 无歧义形式: :'name' (字符串字面量) 、:"name" (标识符) .
+ * 无歧义形式: :'name' (字符串字面量) , :"name" (标识符) .
  */
 
 import type { ConnectionParams } from './types';
@@ -21,9 +21,9 @@ import type { ConnectionParams } from './types';
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
- * 自动变量名 (由连接参数重种) 。
+ * 自动变量名 (由连接参数重种) .
  * DBNAME 是 SCHEMA 的兼容别名 (DM 无独立 database) : 值恒等于 SCHEMA,
- * 仅为让 psql 脚本里的 :DBNAME 仍有自动值 (与 -d/--database、DMDATABASE 兼容策略一致) 。
+ * 仅为让 psql 脚本里的 :DBNAME 仍有自动值 (与 -d/--database, DMDATABASE 兼容策略一致) .
  */
 const AUTO_VARS = ['USER', 'HOST', 'PORT', 'DBNAME', 'SCHEMA'] as const;
 
@@ -68,7 +68,7 @@ export class VarStore {
 
 /**
  * lexer-aware 插值. 逐字符扫描, 跳过单/双引号串与注释 (与 splitter 同步) ,
- * 仅在“普通”上下文识别 :name / :'name' / :"name".
+ * 仅在"普通"上下文识别 :name / :'name' / :"name".
  * - 未定义变量: 三种形式均原样保留 (psql 行为, 不静默误替换) .
  * - :name 原样文本插入; :'name' 包成 SQL 字符串字面量 (内嵌 ' 双写) ;
  *   :"name" 包成 SQL 标识符 (内嵌 " 双写) .
@@ -187,7 +187,7 @@ function tryVariable(
   const after = pos + 1;
   const ch = sql[after];
 
-  // :'name' —— SQL 字符串字面量
+  // :'name' -- SQL 字符串字面量
   if (ch === "'") {
     const end = sql.indexOf("'", after + 1);
     if (end === -1) return undefined; // 未终止: 原样保留 ':'
@@ -201,7 +201,7 @@ function tryVariable(
     };
   }
 
-  // :"name" —— SQL 标识符
+  // :"name" -- SQL 标识符
   if (ch === '"') {
     const end = sql.indexOf('"', after + 1);
     if (end === -1) return undefined;
@@ -215,7 +215,7 @@ function tryVariable(
     };
   }
 
-  // :name —— 原样文本
+  // :name -- 原样文本
   if (ch && /[A-Za-z_]/.test(ch)) {
     let j = after + 1;
     while (j < sql.length && /[A-Za-z0-9_]/.test(sql[j])) j++;
@@ -224,7 +224,7 @@ function tryVariable(
     return { text: value === undefined ? sql.slice(pos, j) : value, next: j };
   }
 
-  return undefined; // ':' 后跟数字/空格/符号/行尾 —— 非变量
+  return undefined; // ':' 后跟数字/空格/符号/行尾 -- 非变量
 }
 
 /** 行首是否为 \set / \unset (meta-command 文本, 含前导 \)  */
@@ -292,6 +292,35 @@ export function applySetCommand(input: string, vars: VarStore): { message: strin
   }
 
   throw new Error(`not a \\set/\\unset command: ${input}`);
+}
+
+/** 变量名是否合法 (对齐 psql \set 规则)  */
+export function isValidVarName(name: string): boolean {
+  return NAME_RE.test(name);
+}
+
+/**
+ * 解析 -v/--variable/--set 的 NAME=VALUE. 无 `=` 则值为空串 (对齐 psql \set NAME) .
+ * 名非法时抛错.
+ */
+export function parseVarAssignment(s: string): { name: string; value: string } {
+  const eq = s.indexOf('=');
+  const name = eq === -1 ? s : s.slice(0, eq);
+  const value = eq === -1 ? '' : s.slice(eq + 1);
+  if (!NAME_RE.test(name)) {
+    throw new Error(`invalid variable name: ${name}`);
+  }
+  return { name, value };
+}
+
+/** psql 风格布尔变量真值判定 (on/true/1/yes, 大小写不敏感) ; 用于 ON_ERROR_STOP 等控制变量 */
+export function varIsOn(v: string | undefined): boolean {
+  return v !== undefined && /^(on|true|1|yes)$/i.test(v);
+}
+
+/** ECHO 变量是否要求回显发往服务器的 SQL (queries / all)  */
+export function echoesQueries(echo: string | undefined): boolean {
+  return echo === 'queries' || echo === 'all';
 }
 
 export { AUTO_VARS };

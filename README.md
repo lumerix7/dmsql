@@ -56,13 +56,13 @@ dmsql -c "select * from v\$version"     # 或: 转义 $
 
 连接参数优先级 (高 → 低, 与 psql/libpq 一致): CLI flag (`-h`/`-p`/`-U`/`--schema`) > 配置文件 service (`-C` 选中的或 `defaultService`) > `DM*` 环境变量 > 内置默认. 配置文件覆盖环境变量, 命令行覆盖一切; 各字段独立解析.
 
-> **DM 没有独立的 database**: DM 是 schema 级 (类 Oracle), 一个实例只有一个库. 故 psql 的 `-d`/`DBNAME` 概念在 dmsql 里归并为 **schema** —— 用 `--schema` (或位置参数). 为照顾 psql 习惯, `-d, --database` 仍可用, 但会告警并映射到 `--schema`.
+> **DM 没有独立的 database**: DM 是 schema 级 (类 Oracle), 一个实例只有一个库. 故 psql 的 `-d`/`DBNAME` 概念在 dmsql 里归并为 **schema** -- 用 `--schema` (或位置参数). 为照顾 psql 习惯, `-d, --database` 仍可用, 但会告警并映射到 `--schema`.
 
 环境变量: `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMSCHEMA` (`DMDATABASE` 作为兼容回退映射到 schema).
 
 **密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
 
-`~/.dmpass` (仿 psql `.pgpass`, 按 DM 去掉 database 段) : 每行 `host:port:user:password` (DM 无独立 database, 密码按用户认证、与 schema 无关), 字段可用 `*`
+`~/.dmpass` (仿 psql `.pgpass`, 按 DM 去掉 database 段) : 每行 `host:port:user:password` (DM 无独立 database, 密码按用户认证, 与 schema 无关), 字段可用 `*`
 通配, `\:` `\\` 转义, `#` 注释. 文件须 `chmod 600` (否则被忽略) . 可用 `DMPASSFILE` 改路径.
 
 配置文件: 仅全局 `~/.config/dmsql/config.{yaml,yml,json}` (**优先 YAML**, `install.sh` 默认生成
@@ -86,7 +86,7 @@ services:
 
 ## 交互式 REPL (M3)
 
-直接运行 `dmsql` (终端中、无 `-c`/`-f`) 进入 psql 风格交互终端:
+直接运行 `dmsql` (终端中, 无 `-c`/`-f`) 进入 psql 风格交互终端:
 
 ```
 $ dmsql -C local
@@ -103,9 +103,24 @@ local=# \q
 
 提示符末尾 `#` 表示超管 (SYSDBA), 普通用户为 `>` (对齐 psql) . REPL 启动即建连, 连不上直接报错退出.
 
-特性: 多行累积 (`;` 结束) 、Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) 、
-`~/.dm_history` 历史、`\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
+特性: 多行累积 (`;` 结束) , Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) ,
+`~/.dm_history` 历史, `\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
 REPL 内输入不经 shell, `v$` 视图天然免疫 `$` 展开问题.
+
+启动脚本 `~/.dmsqlrc` (或 `$DMSQLRC`, 对齐 `.psqlrc`): 进入 REPL 前逐条执行其中的 `\pset` / `\set` / `\timing` 等.
+
+REPL 查询缓冲与会话命令:
+
+```
+local=# select * from t          -- 多行累积 (无分号)
+local-# \p                       -- 显示当前查询缓冲
+local-# \g                       -- 执行缓冲 (= 分号); \g file 写文件; \gx 扩展显示
+local=# \r                       -- 清空缓冲
+local=# \o out.txt               -- 重定向查询结果到文件; \o 无参回到 stdout
+local=# \watch 2                 -- 每 2 秒重跑上条查询 (Ctrl-C 停止)
+local=# \! ls                    -- 执行 shell 命令; \cd 切目录
+local=# \echo done               -- 写 stdout; \qecho 写查询输出 (受 \o 影响)
+```
 
 ## 元命令 (对齐 psql)
 
@@ -114,17 +129,20 @@ REPL 内输入不经 shell, `v$` 视图天然免疫 `$` 展开问题.
 ```bash
 dmsql -c '\dt'                # 列当前 schema 的表
 dmsql -c '\dt sys.*'          # 列 SYS 下所有表 (schema.通配)
+dmsql -c '\dt+'               # 表 + 注释; \dtS 跨所有 schema (含系统)
 dmsql -c '\d users'           # 表结构 (列/类型/可空/默认)
 dmsql -c '\d+ users'          # 表结构 + 注释
-dmsql -c '\dn'                # schema · \du 用户 · \dv 视图 · \di 索引 · \df 函数
+dmsql -c '\dn'                # schema · \du 用户 · \dv 视图 · \di 索引 · \df 函数 · \ds 序列
+dmsql -c '\sv myview'         # 视图定义源码 · \sf myfunc 函数/过程源码
 dmsql -c '\l'                 # 数据库 · \conninfo 连接信息 · \? 帮助
 ```
 
-`\conninfo` / `\?` 无需连接数据库即可使用.
+`\conninfo` / `\?` 无需连接数据库即可使用. 客户端命令 `\!` `\cd` `\echo` `\qecho` 在 `-c`/`-f` 下也可用;
+查询缓冲类 (`\g` `\gx` `\p` `\r` `\o` `\watch`) 仅 REPL.
 
 ## 输出格式 (对齐 psql)
 
-短 flag: `-A` (非对齐) 、`-t` (仅数据行) 、`-F` (非对齐分隔符) 、`--csv`、`-o` (写文件) .
+短 flag: `-A` (非对齐) , `-t` (仅数据行) , `-F` (非对齐分隔符) , `--csv`, `-o` (写文件) .
 
 打印选项统一用 `-P key=val` (可重复) :
 
@@ -156,12 +174,32 @@ dmsql -c '\copy users from users.csv csv header'          # CSV → 表 (首行�
 ## 单事务 -1 (M4)
 
 ```bash
-dmsql -1 -f migrate.sql      # 全部语句包在一个事务: 成功提交, 任一失败则整体回滚
+dmsql -1 -f migrate.sql      # 全部语句包在一个事务: 成功提交, 任一失败则整体回滚 (隐含首错即停)
 ```
+
+## 脚本化: 变量传参与错误控制
+
+```bash
+dmsql -v env=prod -f deploy.sql                     # 命令行传变量, 脚本里用 :env / :'env' 引用
+dmsql -v ON_ERROR_STOP=on -f migrate.sql            # 出错即停 (默认出错继续, 对齐 psql)
+dmsql -e -f script.sql                              # 执行时回显发往服务器的 SQL (走 stderr)
+dmsql -E -c '\dt'                                   # 回显 \d* 生成的字典 SQL (学习/调试)
+```
+
+**控制变量** (`-v`/`--set` 或 REPL 里 `\set` 设置, 对齐 psql):
+
+| 变量            | 取值                    | 作用 |
+|-----------------|-------------------------|------|
+| `ON_ERROR_STOP` | `on`/`off` (默认 `off`) | `on` 首错即停; **默认出错继续** (退出码仍为 1). `-1` 隐含 `on` |
+| `ECHO`          | `queries`/`all`         | 回显发往服务器的 SQL (= `-e`) |
+| `ECHO_HIDDEN`   | `on`                    | 回显反斜杠命令生成的字典 SQL (= `-E`) |
+
+> 回显一律走 **stderr**, 保持 stdout / `-o` 只有数据.
 
 ## 变量 `\set` (M5-a)
 
 psql 风格变量, REPL 与 `-c`/`-f` 通用. `\set` 是元命令, 只改本地状态, **绝不送数据库**.
+命令行用 `-v NAME=VALUE` (别名 `--set`) 预置, 优先级高于自动变量.
 
 ```bash
 dmsql -C local -c '\set q hello' -c "select :'q' from dual"   # 字符串字面量: 'hello'
@@ -186,14 +224,14 @@ local=> \unset q
 | `:'name'` | 包成 SQL 字符串字面量 (内嵌 `'` 双写转义)  |
 | `:"name"` | 包成 SQL 标识符 (内嵌 `"` 双写转义)        |
 
-自动变量 (连接即种、`\c` 切换后重种) : `USER` `HOST` `PORT` `SCHEMA` (`DBNAME` 为 `SCHEMA` 的兼容别名, 值相同, 便于 psql 脚本移植).
+自动变量 (连接即种, `\c` 切换后重种) : `USER` `HOST` `PORT` `SCHEMA` (`DBNAME` 为 `SCHEMA` 的兼容别名, 值相同, 便于 psql 脚本移植).
 
 插值在语句切分**之后**进行 (按 `;` 拆好再替换) , 因此变量值里的 `;` 不会改写语句边界;
 替换是 lexer-aware 的, 跳过单/双引号串与注释 (串/注释内的 `:x` 不替换) .
 
 > ⚠️ DM (Oracle 系) 也用 `:name`/`:1` 作为绑定参数占位符, 与 psql 的 `:name` 变量语法冲突.
 > 本工具当前未启用绑定参数, 未定义的 `:name` 会原样透传; 仅当存在同名变量时变量才生效.
-> 用 `:'name'`/`:"name"` 可避免歧义. `LAST_ERROR`、`\echo`/`\if` 等留待后续.
+> 用 `:'name'`/`:"name"` 可避免歧义. `LAST_ERROR`, `\echo`/`\if` 等留待后续.
 
 ## 单文件可执行 (实验性)
 

@@ -11,3 +11,7 @@ dist/
 *.iws
 *.iml
 *.ipr
+
+### Others ###
+*.swp
+*.bak
