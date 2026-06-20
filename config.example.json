@@ -1,0 +1,12 @@
+{
+  "defaultService": "local",
+  "services": {
+    "local": {
+      "host": "127.0.0.1",
+      "port": 5236,
+      "user": "SYSDBA",
+      "dbname": "",
+      "schema": ""
+    }
+  }
+}

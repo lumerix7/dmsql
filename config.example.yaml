@@ -1,0 +1,23 @@
+# dmsql 配置文件 (~/.config/dmsql/config.yaml)
+# 支持 YAML（推荐，可写注释）或 JSON（config.json）。
+# 字段命名对齐 libpq/psql（host/port/user/dbname）。
+# 密码不建议写在这里；用环境变量 DMPASSWORD、~/.dmpass 文件，或运行时 -W 提示输入。
+
+# 默认使用的 service（不带 -C 时生效）
+defaultService: local
+
+# 命名 service，用 -C <name> 选择（对齐 PG 的 pg_service.conf）
+services:
+  local:
+    host: 127.0.0.1      # 数据库主机
+    port: 5236           # 端口
+    user: SYSDBA         # 用户名
+    # password: SYSDBA   # 可选；更安全的做法见上方说明
+    dbname: ''           # 可选：数据库名
+    schema: ''           # 可选：连接后 SET SCHEMA
+
+  # prod:
+  #   host: 10.0.0.10
+  #   port: 5236
+  #   user: APP
+  #   schema: APP

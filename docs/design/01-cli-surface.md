@@ -1,0 +1,68 @@
+# CLI 表面（对齐 psql）
+
+二进制名 `dmsql`。全局 flag 尽量与 psql 同名同义。
+
+## 连接 flag
+
+| psql | dmsql | 说明 |
+|------|-----------|------|
+| `-h, --host` | `-h, --host` | 主机 |
+| `-p, --port` | `-p, --port` | 端口 |
+| `-U, --username` | `-U, --username` | 用户名 |
+| `-d, --dbname` | `-d, --dbname` | 数据库 |
+| `-W, --password` | `-W, --password` | 强制提示输入密码（psql 风格：不在命令行传明文密码） |
+| `-w, --no-password` | `-w, --no-password` | 从不提示输入密码 |
+| — | `-S, --schema` | 连接后 `SET SCHEMA`（本工具特色） |
+| `service=` / `PGSERVICE` | `-C, --service <name>` | 用配置文件里的命名 service（对齐 pg_service.conf） |
+
+> **密码（对齐 psql）**：不提供命令行明文密码 flag。来源为 `DMPASSWORD` 环境变量
+> 或配置文件；`-W` 强制提示，`-w` 从不提示；默认未解析到密码且在 TTY 时提示输入（隐藏回显）。
+
+## 执行 flag（非交互核心，M1 已实现）
+
+| psql | dmsql | 说明 |
+|------|-----------|------|
+| `-c, --command <sql>` | `-c, --command <sql>` | 执行 SQL（可多条 `;` 分隔）后退出，可重复 |
+| `-f, --file <path>` | `-f, --file <path>` | 执行 SQL 脚本文件，可重复 |
+| （管道） | `echo "SQL" \| dmsql` | 无 `-c/-f` 且 stdin 非 TTY 时从 stdin 读 |
+| `-1, --single-transaction` | `-1, --single-transaction` | `-f` 整体包一个事务（M4） |
+
+## 输出 flag（对齐 psql）
+
+| psql | dmsql | 说明 |
+|------|-----------|------|
+| `-A, --no-align` | `-A, --no-align` | 非对齐输出 |
+| `-t, --tuples-only` | `-t, --tuples-only` | 只输出数据行，无表头/页脚 |
+| `-F, --field-separator <s>` | `-F, --field-separator <s>` | 非对齐模式字段分隔符（默认 `\|`） |
+| `--csv` | `--csv` | CSV 输出 |
+| `-P, --pset key=val` | `-P, --pset key=val` | 输出参数，可重复。M1 支持 `format` / `null` / `fieldsep` / `tuples_only`；`border` / `pager` 等 M2 |
+| `-o, --output <file>` | `-o, --output <file>` | 结果写文件 |
+| `-q, --quiet` | `-q, --quiet` | 静默（不打印"行受影响"等提示） |
+| — | `--verbose` | 打印 errCode、stack 等调试信息（本工具扩展） |
+| `--no-psqlrc` | `--no-color` | 禁用颜色（非 TTY 自动禁用） |
+
+> 不再提供非 psql 的 `--format` / `--json` / `--null`，统一通过 `-P` 设置：
+> `-P format=aligned\|unaligned\|csv\|tsv\|json`（`tsv`/`json` 为本工具对 psql 的扩展取值）、
+> `-P null=<str>`、`-P fieldsep=<str>`、`-P tuples_only=on`。
+> 优先级：`-P format=...` > `--csv` > `-A` > 默认 `aligned`。
+
+## 连接环境变量（对齐 psql `PG*`，前缀改 `DM`）
+
+`DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMDATABASE` `DMSCHEMA`。
+
+**解析优先级**：CLI flag > 命名 service `-C` > 环境变量 > 配置文件 `defaultService`。
+
+## 非交互执行流（M1）
+
+```
+dmsql -c "select * from dual"                # 执行后退出
+dmsql -f script.sql                          # 执行文件
+echo "select 1" | dmsql                      # 管道 stdin
+dmsql -c "select * from t" -o out.csv --csv -t   # 导出 CSV，无表头
+dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."    # 显式连接
+dmsql -C prod -c "..."                       # 命名连接
+```
+
+流程：解析 flag → 合并连接配置 → 建连（可选 `SET SCHEMA`）→ `sql-splitter` 拆语句 →
+逐条 `query-engine` 执行 → `render` 输出（非 TTY 自动关 pager/颜色）→
+退出码（任一语句失败 → 非 0）。

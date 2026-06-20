@@ -1,0 +1,5 @@
+{
+  "main": "dist/dmsql-sea.cjs",
+  "output": "dist/sea-prep.blob",
+  "disableExperimentalSEAWarning": true
+}

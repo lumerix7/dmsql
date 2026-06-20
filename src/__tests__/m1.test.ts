@@ -1,0 +1,143 @@
+import { describe, it, expect } from 'vitest';
+import { Writable } from 'stream';
+import { splitStatements } from '../core/sql-splitter';
+import { mapError } from '../core/error-mapper';
+import { renderAligned, renderUnaligned } from '../render/table';
+import { renderCsv, renderJson } from '../render/formats';
+import type { ColumnMeta, RenderOptions, Row } from '../core/types';
+
+/** 把 async 渲染输出收集为字符串 */
+async function capture(
+  fn: (out: NodeJS.WritableStream) => Promise<unknown>
+): Promise<string> {
+  let buf = '';
+  const out = new Writable({
+    write(chunk, _enc, cb) {
+      buf += chunk.toString();
+      cb();
+    },
+  });
+  await fn(out);
+  return buf;
+}
+
+async function* gen(rows: Row[]): AsyncGenerator<Row> {
+  for (const r of rows) yield r;
+}
+
+const cols: ColumnMeta[] = [
+  { name: 'ID', dbTypeName: 'INT' },
+  { name: 'NAME', dbTypeName: 'VARCHAR' },
+];
+
+const baseOpts: RenderOptions = {
+  format: 'aligned',
+  tuplesOnly: false,
+  fieldSeparator: '|',
+  nullStr: '',
+  color: false,
+  border: 1,
+  lineStyle: 'ascii',
+  expanded: false,
+};
+
+describe('sql-splitter', () => {
+  it('按分号拆分多条语句', () => {
+    expect(splitStatements('select 1; select 2;')).toEqual([
+      'select 1',
+      'select 2',
+    ]);
+  });
+
+  it('忽略字符串内的分号', () => {
+    expect(splitStatements("select ';' from dual")).toEqual([
+      "select ';' from dual",
+    ]);
+  });
+
+  it('忽略注释内的分号', () => {
+    expect(splitStatements('select 1 -- a;b\n; select 2')).toEqual([
+      'select 1 -- a;b',
+      'select 2',
+    ]);
+  });
+
+  it('处理转义单引号', () => {
+    expect(splitStatements("select 'a''b;c'")).toEqual(["select 'a''b;c'"]);
+  });
+});
+
+describe('error-mapper v$ 提示', () => {
+  it('-2106 + 裸 v 触发 v$ 提示', () => {
+    const e = mapError(
+      { errCode: -2106, message: '无效的表或视图名[V]' },
+      'select * from v'
+    );
+    expect(e.errCode).toBe(-2106);
+    expect(e.hint).toContain('V$');
+  });
+
+  it('-2106 但 SQL 正常时不提示', () => {
+    const e = mapError(
+      { errCode: -2106, message: '无效的表或视图名[FOO]' },
+      'select * from foo'
+    );
+    expect(e.hint).toBeUndefined();
+  });
+
+  it('gv 同样触发', () => {
+    const e = mapError({ errCode: -2106, message: 'x' }, 'select * from gv');
+    expect(e.hint).toContain('V$');
+  });
+});
+
+describe('render aligned', () => {
+  it('psql 风格表格 + 页脚', async () => {
+    const text = await capture((out) =>
+      renderAligned(cols, gen([{ ID: 1, NAME: 'alice' }, { ID: 2, NAME: 'bob' }]), baseOpts, out)
+    );
+    const lines = text.split('\n');
+    expect(lines[1]).toMatch(/^-+\+-+$/); // 分隔线
+    expect(text).toContain('(2 rows)');
+    expect(text).toContain('alice');
+  });
+
+  it('NULL 用 nullStr 显示', async () => {
+    const text = await capture((out) =>
+      renderAligned(cols, gen([{ ID: 1, NAME: null }]), { ...baseOpts, nullStr: 'NULL' }, out)
+    );
+    expect(text).toContain('NULL');
+  });
+
+  it('tuplesOnly 去掉表头与页脚', async () => {
+    const text = await capture((out) =>
+      renderAligned(cols, gen([{ ID: 1, NAME: 'a' }]), { ...baseOpts, tuplesOnly: true }, out)
+    );
+    expect(text).not.toContain('rows)');
+    expect(text).not.toContain('NAME');
+  });
+});
+
+describe('render unaligned / csv / json', () => {
+  it('unaligned 用分隔符', async () => {
+    const text = await capture((out) =>
+      renderUnaligned(cols, gen([{ ID: 1, NAME: 'a' }]), baseOpts, out)
+    );
+    expect(text).toContain('ID|NAME');
+    expect(text).toContain('1|a');
+  });
+
+  it('csv 转义逗号', async () => {
+    const text = await capture((out) =>
+      renderCsv(cols, gen([{ ID: 1, NAME: 'a,b' }]), baseOpts, out)
+    );
+    expect(text).toContain('"a,b"');
+  });
+
+  it('json 保留 null', async () => {
+    const text = await capture((out) =>
+      renderJson(cols, gen([{ ID: 1, NAME: null }]), baseOpts, out)
+    );
+    expect(JSON.parse(text)).toEqual([{ ID: '1', NAME: null }]);
+  });
+});

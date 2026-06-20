@@ -1,0 +1,63 @@
+/**
+ * 公共类型定义
+ */
+
+/** 解析后的连接参数 */
+export interface ConnectionParams {
+  host: string;
+  port: number;
+  user: string;
+  /** 未解析到时为 undefined，由调用方决定是否提示输入 */
+  password?: string;
+  database?: string;
+  schema?: string;
+}
+
+/** 列元信息（来自 dmdb result.metaData） */
+export interface ColumnMeta {
+  name: string;
+  dbTypeName?: string;
+  precision?: number;
+  scale?: number;
+  nullable?: boolean;
+}
+
+/** 单行记录（OUT_FORMAT_OBJECT） */
+export type Row = Record<string, unknown>;
+
+/** 查询结果：列 + 行的异步迭代器（游标分批） */
+export interface QueryResult {
+  kind: 'query';
+  columns: ColumnMeta[];
+  rows: AsyncIterable<Row>;
+}
+
+/** DML/DDL 执行结果 */
+export interface ExecResult {
+  kind: 'exec';
+  rowsAffected: number;
+}
+
+export type StatementResult = QueryResult | ExecResult;
+
+/** 输出格式 */
+export type OutputFormat = 'aligned' | 'unaligned' | 'csv' | 'tsv' | 'json';
+
+/** 渲染选项 */
+export interface RenderOptions {
+  format: OutputFormat;
+  /** -t：只输出数据行，无表头/页脚 */
+  tuplesOnly: boolean;
+  /** -F：非对齐模式字段分隔符 */
+  fieldSeparator: string;
+  /** NULL 显示串 */
+  nullStr: string;
+  /** 是否启用颜色 */
+  color: boolean;
+  /** 边框等级：0 无 / 1 内部分隔（默认）/ 2 外框（对齐 psql -P border） */
+  border: 0 | 1 | 2;
+  /** 线条风格：ascii（默认，- | +）/ unicode（─ │ ┼，box-drawing）对齐 psql linestyle */
+  lineStyle: 'ascii' | 'unicode';
+  /** 扩展显示：每列一行（对齐 psql \x / -P expanded） */
+  expanded: boolean;
+}

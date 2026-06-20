@@ -1,0 +1,45 @@
+# 分期落地（Roadmap）
+
+## M1 —— 非交互核心（当前）
+
+打通一条最小可跑链路：连接 → 执行 → 渲染。
+
+- [x] 项目骨架（package.json / tsconfig / esbuild，最新稳定版本依赖，单文件打包）
+- [x] `core/connection.ts`：dmdb 建连，可选 `SET SCHEMA`
+- [x] `core/query-engine.ts`：`query`（游标分批）/ `execute`（DML）
+- [x] `core/sql-splitter.ts`：按 `;` 拆分，跳过引号/注释
+- [x] `core/error-mapper.ts`：errCode 映射 + `v$` 提示
+- [x] `config/config-manager.ts`：配置文件 + 环境变量 + flag 合并
+- [x] `render/`：aligned 表格 + csv / tsv / json + `-A/-t/-F/-o`
+- [x] `cli.ts` + `runner.ts`：`-c` / `-f` / stdin 管道
+
+## M2 —— 元命令 + pager（当前）
+
+- [x] `meta/catalog.ts` + `meta/registry.ts`：`\l \dn \du \dt \dv \di \df \d \d+ \conninfo \? \q`
+- [x] runner 行级分离 SQL / 元命令（`extractItems`），惰性建连（`\? \conninfo` 离线可用）
+- [x] pager（`$PAGER`，默认 `less -FSRX`），TTY 检测，EPIPE 容错
+- [x] `\x` 扩展显示（`-P expanded=on` / `renderExpanded`）、`-P border=0|1|2`、`-P pager=on|off`
+- [ ] sql-splitter 完善 PL-SQL 块识别（留待）
+- [ ] 开关类 `\timing` / `\pset` / `\set`（随 REPL 状态，移至 M3）
+
+## M3 —— REPL（当前）
+
+- [x] `repl/shell.ts`：多行累积（`splitWithRemainder`）、续行提示符 `label-> `
+- [x] `repl/completer.ts`：关键字 + 表名（字典缓存）+ 元命令 + 连接别名补全
+- [x] 有状态元命令：`\timing` / `\x` / `\pset`（`repl/pset.ts`）/ `\c` 切换连接 / `\i` 脚本 / `\e` 外部编辑器
+- [x] `~/.dm_history` 历史持久化
+- [x] cli：无输入且 TTY 时进入 REPL
+- [ ] REPL 内分页（pager 与 readline 协作，留待）
+- [ ] `\set` 变量系统（占位，待完善）
+
+## M4 —— 增强（当前）
+
+- [x] `\copy <table|(query)> to/from <file> [csv|tsv] [header]`（`meta/copy.ts`，客户端导入导出）
+- [x] `-1 --single-transaction`（`runStatement` autoCommit 串接 + commit/rollback）
+- [x] `.dmpass`（对齐 psql `.pgpass`，`util/dmpass.ts`，权限校验 + 通配 + 转义）
+- [x] `-P linestyle=ascii|unicode`（box-drawing 表格，对齐 psql linestyle）
+- [x] 配置支持 YAML（优先）/ JSON，全局 `~/.config/dmsql/config.{yaml,json}`
+- [x] 修复：多个 `-c` 之间的语句边界（`extractItems` 每来源 flush）
+- [x] SEA 单文件可执行打包脚本（`scripts/build-sea.mjs`，实验性，本机构建）
+- [ ] 迁移命令（封装 DM 的 dexp/dimp 导入导出）—— 体量大、依赖外部工具与实库，单列后续里程碑
+- [ ] `\set` 变量系统、REPL 内分页
