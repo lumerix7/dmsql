@@ -114,6 +114,7 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'pset':
     case 'c':
     case 'connect':
+    case 'cs':
     case 'password':
     case 'g':
     case 'gx':
@@ -158,15 +159,16 @@ function helpText(): string {
     '  \\q                quit / stop remaining execution',
     'REPL-only:',
     '  \\g [file]         execute query buffer (optionally to file)',
-    '  \\gx              execute query buffer with expanded output',
+    '  \\gx               execute query buffer with expanded output',
     '  \\gexec            run each cell of the query result as SQL',
-    '  \\p / \\r          show / reset the query buffer',
+    '  \\p / \\r           show / reset the query buffer',
     '  \\o [file]         redirect query results to file (no arg: back to stdout)',
     '  \\watch [sec]      re-run last query every sec (Ctrl-C to stop)',
     '  \\timing [on|off]  toggle execution timing',
     '  \\x [on|off]       expanded display (one column per line)',
     '  \\pset key [val]   set print option (format|null|fieldsep|border|expanded|tuples_only|pager)',
-    '  \\c <alias>        switch named connection',
+    '  \\c [tgt [user [host [port]]]]  switch schema (SET SCHEMA) or reconnect (user/host); - keeps current',
+    '  \\cs <service>     reconnect using a configured service (dmsql-specific)',
     '  \\password [user]  change a user password (hidden input, ALTER USER)',
     '  \\i <file>         run script file',
     '  \\e                edit in external editor then run',

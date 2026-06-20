@@ -33,6 +33,9 @@ import {
 } from '../core/vars';
 import { CondStack, isConditional } from '../core/cond';
 import { isClientCommand, runClientCommand } from '../meta/client';
+import { planConnect } from './connect-plan';
+import { lookupDmpass } from '../util/dmpass';
+import { passwordPrompt } from '../util/prompt';
 import { applyPset } from './pset';
 import {
   SQL_KEYWORDS,
@@ -444,6 +447,9 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         case 'connect':
           await switchConnection(arg);
           return false;
+        case 'cs':
+          await switchService(arg);
+          return false;
         case 'copy': {
           await ensureOpen();
           const msg = await runCopy(conn, parseCopy(input), true);
@@ -569,12 +575,66 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       }
     }
 
-    async function switchConnection(alias?: string): Promise<void> {
+    /**
+     * \c [target [user [host [port]]]] (对齐 psql, DM 化):
+     *  - 无参: 显示当前连接信息
+     *  - 单参且命中配置 service: 按 service 重连
+     *  - 单参且用户/主机不变: 仅 SET SCHEMA (不重连/不要密码)
+     *  - 多参 (改了用户/主机/端口) : 重连; `-` 保留当前字段
+     * 重连时密码: 同用户复用当前 → service/config → ~/.dmpass → (TTY) 隐藏提示
+     */
+    /** \cs <service>: 按配置的 service 重连 (dmsql 特有; psql 无对应, \C 已被 psql 用作设标题) */
+    async function switchService(alias?: string): Promise<void> {
       if (!alias) {
+        const names = deps.config.serviceNames();
+        process.stdout.write(
+          chalk.gray(names.length ? `services: ${names.join(', ')}\n` : '(no services configured)\n')
+        );
+        return;
+      }
+      await reconnect(deps.config.resolveConnection({ service: alias }), alias);
+    }
+
+    async function switchConnection(args?: string): Promise<void> {
+      const plan = planConnect(args ?? '', params);
+      if (plan.mode === 'info') {
         process.stdout.write(chalk.gray(conninfoText(params, label) + '\n'));
         return;
       }
-      const next = deps.config.resolveConnection({ service: alias });
+      if (plan.mode === 'schema') {
+        // 仅切 schema (当前连接 SET SCHEMA, 无需重连/密码)
+        if (!plan.schema) {
+          // \c - 且当前无 schema: 无可切, 仅回显当前连接
+          process.stdout.write(chalk.gray(conninfoText(params, label) + '\n'));
+          return;
+        }
+        await ensureOpen();
+        await runStatement(conn, `SET SCHEMA "${plan.schema.replace(/"/g, '""')}"`);
+        params = { ...params, schema: plan.schema };
+        vars.reseedAuto(params);
+        label = plan.schema;
+        promptChar = isSuperuser(params.user) ? '#' : '>';
+        await refreshTableCache();
+        process.stdout.write(chalk.green(`schema is now "${plan.schema}"\n`));
+        return;
+      }
+      // reconnect: 改了用户/主机/端口
+      await reconnect(plan.params, plan.params.schema || plan.params.user);
+    }
+
+    /** 用新参数重连 (失败抛出 → 上层 catch, 旧连接保持) ; 解析密码后 open. */
+    async function reconnect(next: ConnectionParams, newLabel: string): Promise<void> {
+      if (next.password === undefined && next.user === params.user && params.password !== undefined) {
+        next.password = params.password; // 同用户: 复用当前密码 (对齐 psql)
+      }
+      if (next.password === undefined) {
+        const r = lookupDmpass(next);
+        if (r.warning) process.stderr.write(chalk.yellow(r.warning + '\n'));
+        if (r.password !== undefined) next.password = r.password;
+      }
+      if (next.password === undefined && process.stdin.isTTY) {
+        next.password = await askHidden(rl, passwordPrompt(next.user));
+      }
       const newConn = new Connection(next);
       await newConn.open();
       await conn.close();
@@ -582,10 +642,16 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       opened = true;
       params = next;
       vars.reseedAuto(params);
-      label = alias;
+      label = newLabel;
       promptChar = isSuperuser(params.user) ? '#' : '>';
       await refreshTableCache();
-      process.stdout.write(chalk.green(`switched to service "${alias}"\n`));
+      process.stdout.write(
+        chalk.green(
+          `connected: ${params.user}@${params.host}:${params.port}` +
+            (params.schema ? `, schema=${params.schema}` : '') +
+            '\n'
+        )
+      );
     }
 
     async function runScriptFile(file?: string): Promise<void> {

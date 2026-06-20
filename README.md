@@ -99,12 +99,13 @@ local=# select 1,           -- 多行: 未遇 ; 显示续行提示
 local-#        2;
 local=# \dt                 -- 元命令
 local=# \x on               -- 扩展显示; \timing on 显示耗时
-local=# \c prod             -- 切换 service
+local=# \c sys              -- 切 schema(SET SCHEMA, 不重连); \cs prod 切 service(重连)
 local=# \q
 ```
 
 提示符末尾 `#` 表示超管 (SYSDBA), 普通用户为 `>` (对齐 psql) . REPL 启动即建连, 连不上直接报错退出.
 `\password [user]` 交互改密 (隐藏输入, 不进历史/不上命令行) . Tab 补全覆盖元命令, 表名 (`\d` 后) , `\pset` 键与取值.
+`\c [schema [用户 [主机 [端口]]]]` (对齐 psql) : 用户/主机不变→仅 `SET SCHEMA` (不重连/不要密码) ; 改用户/主机→重连 (密码: 同用户复用 / `.dmpass` / 隐藏提示) ; `-` 保留当前字段. 切配置的 service 用 **`\cs <service>`** (dmsql 特有; psql 的 `\C` 是设标题, 故另起名).
 
 特性: 多行累积 (`;` 结束) , Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) ,
 `~/.dmsql_history` 历史 (默认 500 条, `0`=不留历史, 对齐 psql `HISTSIZE`; `\set HISTSIZE` / `-v` / `history.size` 可调) , `\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.

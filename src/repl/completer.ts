@@ -14,7 +14,7 @@ export const SQL_KEYWORDS = [
 export const META_COMMANDS = [
   '\\l', '\\dn', '\\du', '\\dt', '\\dv', '\\di', '\\df', '\\ds', '\\d', '\\d+',
   '\\sf', '\\sv',
-  '\\conninfo', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\c', '\\i', '\\e', '\\password',
+  '\\conninfo', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\c', '\\cs', '\\i', '\\e', '\\password',
   '\\g', '\\gx', '\\gexec', '\\p', '\\r', '\\o', '\\watch',
   '\\if', '\\elif', '\\else', '\\endif',
   '\\!', '\\cd', '\\echo', '\\qecho',
@@ -58,8 +58,8 @@ export function getCompletions(
     const parts = trimmed.split(/\s+/);
     const cmd = parts[0];
     const token = parts[parts.length - 1];
-    // "\c <alias>": 补全连接别名
-    if (parts.length > 1 && (cmd === '\\c' || cmd === '\\connect')) {
+    // "\cs <service>": 补全 service 别名 (\c 改走 psql 语义, 首参是 schema/user, 无字典缓存可补)
+    if (parts.length > 1 && cmd === '\\cs') {
       return { matches: filterPrefix(src.aliases, token), token };
     }
     // "\pset <key> [val]": 补全 key, 再补全该 key 的取值
@@ -79,6 +79,8 @@ export function getCompletions(
       const up = token.toUpperCase();
       return { matches: src.tables.filter((t) => t.toUpperCase().startsWith(up)), token };
     }
+    // 已在参数位但无可补来源 → 不补 (避免把命令名当参数候选)
+    if (parts.length > 1) return { matches: [], token };
     // 补全元命令本身
     return { matches: filterPrefix(src.metaCommands, cmd), token: cmd };
   }

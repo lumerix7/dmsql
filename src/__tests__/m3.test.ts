@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { splitWithRemainder } from '../core/sql-splitter';
 import { getCompletions, SQL_KEYWORDS, META_COMMANDS } from '../repl/completer';
 import { applyPset } from '../repl/pset';
-import type { RenderOptions } from '../core/types';
+import { planConnect } from '../repl/connect-plan';
+import type { ConnectionParams, RenderOptions } from '../core/types';
 
 const baseRender: RenderOptions = {
   format: 'aligned',
@@ -53,8 +54,8 @@ describe('getCompletions', () => {
     expect(token).toBe('\\d');
     expect(matches).toEqual(expect.arrayContaining(['\\dt', '\\dn', '\\d']));
   });
-  it('\\c 后补全连接别名', () => {
-    const { matches } = getCompletions('\\c pr', src);
+  it('\\cs 后补全 service 别名', () => {
+    const { matches } = getCompletions('\\cs pr', src);
     expect(matches).toEqual(['prod']);
   });
   it('\\pset 补全 key', () => {
@@ -115,5 +116,37 @@ describe('applyPset', () => {
   it('columns 校验', () => {
     expect(applyPset(baseRender, 'columns', '80').render.columns).toBe(80);
     expect(() => applyPset(baseRender, 'columns', '-1')).toThrow();
+  });
+});
+
+describe('planConnect (\\c 决策)', () => {
+  const cur: ConnectionParams = { host: '127.0.0.1', port: 5236, user: 'SYSDBA', schema: 'SYSDBA' };
+
+  it('无参 → info', () => {
+    expect(planConnect('', cur)).toEqual({ mode: 'info' });
+  });
+  it('单参非引号 → 仅切 schema (大写)', () => {
+    expect(planConnect('sys', cur)).toEqual({ mode: 'schema', schema: 'SYS' });
+  });
+  it('单参引号 → 保留大小写', () => {
+    expect(planConnect('"MixedCase"', cur)).toEqual({ mode: 'schema', schema: 'MixedCase' });
+  });
+  it('- 保留当前 schema', () => {
+    expect(planConnect('-', cur)).toEqual({ mode: 'schema', schema: 'SYSDBA' });
+  });
+  it('改用户 → reconnect, schema 沿用 (- 保留)', () => {
+    expect(planConnect('- app', cur)).toEqual({
+      mode: 'reconnect',
+      params: { host: '127.0.0.1', port: 5236, user: 'app', schema: 'SYSDBA' },
+    });
+  });
+  it('改 schema + 用户 + 主机 + 端口 → reconnect', () => {
+    expect(planConnect('app bob db2 1521', cur)).toEqual({
+      mode: 'reconnect',
+      params: { host: 'db2', port: 1521, user: 'bob', schema: 'APP' },
+    });
+  });
+  it('同用户同主机 (仅 schema 变) → schema, 不重连', () => {
+    expect(planConnect('app SYSDBA 127.0.0.1', cur)).toEqual({ mode: 'schema', schema: 'APP' });
   });
 });
