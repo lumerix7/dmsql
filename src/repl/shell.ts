@@ -1,10 +1,10 @@
 /**
- * 交互式 REPL（psql 风格）
+ * 交互式 REPL (psql 风格)
  *
- * - 多行累积：SQL 以 ; 结束，未结束显示续行提示符
- * - 元命令：\d* 走字典查询；\timing \x \pset \set \c \i \e 为有状态/交互命令
- * - Tab 补全：关键字 + 表名缓存 + 元命令 + 连接别名
- * - 历史：~/.dm_history
+ * - 多行累积: SQL 以 ; 结束, 未结束显示续行提示符
+ * - 元命令: \d* 走字典查询；\timing \x \pset \set \c \i \e 为有状态/交互命令
+ * - Tab 补全: 关键字 + 表名缓存 + 元命令 + 连接别名
+ * - 历史: ~/.dm_history
  */
 
 import readline from 'readline';
@@ -38,7 +38,7 @@ export interface ReplDeps {
   config: ConfigManager;
   params: ConnectionParams;
   render: RenderOptions;
-  /** 当前连接标签（命名连接别名或用户名），用于提示符 */
+  /** 当前连接标签 (命名连接别名或用户名) , 用于提示符 */
   label: string;
 }
 
@@ -48,7 +48,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let render = deps.render;
   let timing = false;
 
-  // psql 风格变量（\set / :var）：随 REPL 会话存在，预种自动变量，\c 切换后重种
+  // psql 风格变量 (\set / :var) : 随 REPL 会话存在, 预种自动变量, \c 切换后重种
   const vars = new VarStore(params);
 
   let conn = new Connection(params);
@@ -116,6 +116,9 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         printError(error);
         buffer = '';
       }
+      // \q 等已在 handleLine 里关闭 readline: 不再 resume/prompt, 避免 use-after-close
+      //  (Interface 运行时有 closed, 但 @types/node 未声明, 故断言)
+      if ((rl as { closed?: boolean }).closed) return;
       setPrompt();
       rl.resume();
       rl.prompt();
@@ -129,7 +132,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     });
 
     async function handleLine(line: string): Promise<void> {
-      // 空 buffer 下的元命令（整行）
+      // 空 buffer 下的元命令 (整行)
       if (buffer.length === 0 && line.trimStart().startsWith('\\')) {
         const stop = await handleMeta(line.trim());
         if (stop) rl.close();
@@ -145,8 +148,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     }
 
     async function execSql(sql: string): Promise<void> {
-      // 插值在切分之后（splitWithRemainder 已按 ; 拆好），变量值里的 ; 不会改写边界。
-      // execSql 是 REPL 所有 SQL 的唯一汇聚点，覆盖 handleLine / \i / \e。
+      // 插值在切分之后 (splitWithRemainder 已按 ; 拆好) , 变量值里的 ; 不会改写边界.
+      // execSql 是 REPL 所有 SQL 的唯一汇聚点, 覆盖 handleLine / \i / \e.
       const interp = interpolate(sql, vars);
       await ensureOpen();
       const start = Date.now();
@@ -161,7 +164,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       }
     }
 
-    /** 处理元命令，返回 true 表示退出 REPL */
+    /** 处理元命令, 返回 true 表示退出 REPL */
     async function handleMeta(input: string): Promise<boolean> {
       const body = input.replace(/^\\/, '');
       const parts = body.split(/\s+/);
@@ -188,7 +191,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         }
         case 'set':
         case 'unset': {
-          // \set [name [value]] / \unset name —— 本地变量，不送 DB
+          // \set [name [value]] / \unset name —— 本地变量, 不送 DB
           const { message } = applySetCommand(input, vars);
           process.stdout.write(chalk.gray(message + '\n'));
           return false;
@@ -246,7 +249,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     async function runScriptFile(file?: string): Promise<void> {
       if (!file) throw new Error('\\i requires a file path');
       const text = fs.readFileSync(file, 'utf8');
-      // 与非交互 -f 一致：脚本里可混 SQL 与元命令（含 \copy）
+      // 与非交互 -f 一致: 脚本里可混 SQL 与元命令 (含 \copy)
       for (const item of extractItems([text])) {
         if (item.kind === 'meta') {
           const stop = await handleMeta(item.text);
@@ -305,7 +308,7 @@ function printWelcome(label: string): void {
 function loadHistory(rl: readline.Interface): void {
   try {
     const lines = fs.readFileSync(HISTORY_FILE, 'utf8').split('\n').filter(Boolean);
-    // readline 历史为倒序（最新在前）
+    // readline 历史为倒序 (最新在前)
     (rl as unknown as { history: string[] }).history = lines.reverse();
   } catch {
     // 无历史文件
