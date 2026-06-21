@@ -29,6 +29,8 @@ export interface DumpDefaults {
   ifExists?: boolean;
   /** CREATE TABLE/SEQUENCE 注入 IF NOT EXISTS (幂等建; 与 clean 互斥) */
   ifNotExists?: boolean;
+  /** 数据前 DISABLE 全部 FK, 数据后 ENABLE (解循环 FK / 自引用行序) */
+  disableFk?: boolean;
   /** 脚本头注入 SET SCHEMA "<name>" */
   targetSchema?: string;
 }

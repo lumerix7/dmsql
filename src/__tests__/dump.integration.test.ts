@@ -89,6 +89,7 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
         `CONSTRAINT FK_C_P FOREIGN KEY(pid) REFERENCES ${SRC}.DUMP_P(id))`
     );
     await exec(`CREATE TABLE ${SRC}.TYPES_T (n NUMBER(18,4), s VARCHAR(100), big BIGINT)`);
+    await exec(`CREATE INDEX IX_C_PID ON ${SRC}.DUMP_C(pid)`); // 用户索引, 验证 v2b 索引导出
     await exec(`INSERT INTO ${SRC}.DUMP_P VALUES (1, 'parent-甲')`);
     await exec(`INSERT INTO ${SRC}.DUMP_P VALUES (2, 'parent-乙')`);
     await exec(`INSERT INTO ${SRC}.DUMP_C VALUES (10, 1)`);
@@ -105,6 +106,7 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
       clean: false,
       ifExists: false,
       ifNotExists: false,
+      disableFk: false,
       noOwner: true,
       targetSchema: DST, // 脚本头注入 SET SCHEMA "DST" → 回放落到目标 schema
       defaultSchema: SRC,
@@ -132,6 +134,10 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
     expect(sql.indexOf('CREATE SEQUENCE')).toBeLessThan(sql.indexOf('"DUMP_P"'));
     expect(sql.indexOf('"DUMP_P"')).toBeLessThan(sql.indexOf('"DUMP_C"'));
 
+    // v2b 索引: 用户索引 IX_C_PID 导出, 且排在数据之后; PK 系统索引不出
+    expect(sql).toContain('"IX_C_PID"');
+    expect(sql.indexOf('INSERT INTO "DUMP_C"')).toBeLessThan(sql.indexOf('"IX_C_PID"'));
+
     // 回放 (真 runner = dmsql -f) : 期望退出码 0
     const rc = await run({
       params,
@@ -157,10 +163,33 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
     expect(
       Number(await scalar(`SELECT COUNT(*) FROM ALL_SEQUENCES WHERE SEQUENCE_OWNER='${DST}'`))
     ).toBe(1);
+    // v2b 索引回放: 用户索引 IX_C_PID 在目标重建 (GENERATED='N')
+    expect(
+      Number(
+        await scalar(
+          `SELECT COUNT(*) FROM ALL_INDEXES WHERE OWNER='${DST}' AND INDEX_NAME='IX_C_PID'`
+        )
+      )
+    ).toBe(1);
 
     // 值无损: NUMBER 精度 / 中文 + 转义单引号 / BIGINT (>2^53)
     expect(String(await scalar(`SELECT n FROM ${DST}.TYPES_T`))).toBe('12345.6789');
     expect(String(await scalar(`SELECT s FROM ${DST}.TYPES_T`))).toBe("O'Brien 文");
     expect(String(await scalar(`SELECT big FROM ${DST}.TYPES_T`))).toBe('9007199254740993');
+  }, 60000);
+
+  it('--disable-fk: 数据前 DISABLE, 数据后 ENABLE 包裹 FK', async () => {
+    const { stream, text } = collect();
+    const code = await dump(conn, { ...dumpOpts, disableFk: true }, stream);
+    expect(code).toBe(0);
+    const sql = text();
+    const disable = sql.indexOf('DISABLE CONSTRAINT');
+    const enable = sql.indexOf('ENABLE CONSTRAINT');
+    const firstInsert = sql.indexOf('INSERT INTO');
+    expect(disable).toBeGreaterThanOrEqual(0);
+    expect(enable).toBeGreaterThan(disable);
+    // DISABLE 在数据前, ENABLE 在数据后
+    expect(disable).toBeLessThan(firstInsert);
+    expect(firstInsert).toBeLessThan(enable);
   }, 60000);
 });

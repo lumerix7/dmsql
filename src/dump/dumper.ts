@@ -33,6 +33,8 @@ export interface DumpOptions {
   ifExists: boolean;
   /** --if-not-exists: CREATE TABLE/SEQUENCE 注入 IF NOT EXISTS (幂等建; 与 clean 互斥, 由调用方保证) */
   ifNotExists: boolean;
+  /** --disable-fk: 数据前 DISABLE 全部 FK, 数据后 ENABLE (解循环 FK / 自引用行序) */
+  disableFk: boolean;
   /** 去 owner 限定 (默认 true, 利于迁移; CLI `--owner` 关闭) */
   noOwner: boolean;
   /** --target-schema: 脚本头 SET SCHEMA "<name>" */
@@ -53,6 +55,18 @@ interface TableRef {
 interface SeqRef {
   owner: string;
   name: string;
+}
+
+interface IndexRef {
+  owner: string;
+  name: string;
+}
+
+/** FK 引用: owner.name = 子表 (ALTER 的目标) , constraint = FK 约束名 */
+interface FkRef {
+  owner: string;
+  name: string;
+  constraint: string;
 }
 
 /** owner+name 合成唯一键 (精确大小写; \u0000 分隔避免与名字内容冲突) */
@@ -122,6 +136,10 @@ export async function dump(
   const schemaScoped = opts.tables.length === 0;
   const sequences =
     !opts.dataOnly && schemaScoped ? await resolveSequences(conn, tables, opts) : [];
+  // 用户索引 (GENERATED='N', 跳过约束背书/系统索引) - 随所导表一起出 (不限 schema 级) , 数据后建.
+  const indexes = !opts.dataOnly ? await resolveIndexes(conn, tables) : [];
+  // --disable-fk: 数据前 DISABLE 全部 FK, 数据后 ENABLE (解循环 FK / 自引用行序; 仅有数据时有意义) .
+  const fks = opts.disableFk && !opts.schemaOnly ? await resolveFks(conn, tables) : [];
 
   writeHeader(out, opts);
 
@@ -130,36 +148,53 @@ export async function dump(
     await configureMetadata(conn, opts);
   }
 
-  // --clean: 反序 DROP - 子表先于父表 (避免 FK 阻塞) ; 表全部 drop 后再 drop 序列.
-  if (opts.clean) {
+  // --clean (schema 模式): 反序 DROP 表 + 序列 (子表先于父表, 避免 FK 阻塞) .
+  // 注: dataOnly 的 TRUNCATE 不在此处 - 延到 DISABLE FK 之后, 否则父表被启用的 FK 引用会挡住 TRUNCATE.
+  if (opts.clean && !opts.dataOnly) {
     const ifExists = opts.ifExists ? 'IF EXISTS ' : '';
-    if (opts.dataOnly) {
-      // 仅数据: TRUNCATE (反序, 子表先)
-      for (const t of [...tables].reverse()) {
-        out.write(`TRUNCATE TABLE ${tableRef(t, opts.noOwner)};\n`);
-      }
-    } else {
-      for (const t of [...tables].reverse()) {
-        out.write(`DROP TABLE ${ifExists}${tableRef(t, opts.noOwner)};\n`);
-      }
-      for (const s of [...sequences].reverse()) {
-        out.write(`DROP SEQUENCE ${ifExists}${seqRef(s, opts.noOwner)};\n`);
-      }
+    for (const t of [...tables].reverse()) {
+      out.write(`DROP TABLE ${ifExists}${tableRef(t, opts.noOwner)};\n`);
+    }
+    for (const s of [...sequences].reverse()) {
+      out.write(`DROP SEQUENCE ${ifExists}${seqRef(s, opts.noOwner)};\n`);
     }
     out.write('\n');
   }
 
-  // 正序建: 序列先于表 (表默认值可能引用) , 然后逐表 DDL + 数据.
+  // 分阶段 (对齐 pg_dump, 且 --disable-fk 需要数据前后各成一段):
+  // 序列 → 建表 (拓扑序, 父先) → [禁 FK] → [dataOnly+clean: TRUNCATE] → 数据 → [启 FK] → 用户索引.
   for (const s of sequences) {
     await dumpSequenceDdl(conn, s, opts, out);
   }
-  for (const t of tables) {
-    if (!opts.dataOnly) {
-      await dumpTableDdl(conn, t, opts, out);
+  if (!opts.dataOnly) {
+    for (const t of tables) await dumpTableDdl(conn, t, opts, out);
+  }
+  if (fks.length) {
+    out.write('-- disable foreign keys for data load\n');
+    for (const f of fks) {
+      out.write(`ALTER TABLE ${tableRef(f, opts.noOwner)} DISABLE CONSTRAINT "${f.constraint}";\n`);
     }
-    if (!opts.schemaOnly) {
-      await dumpTableData(conn, t, opts, out);
+    out.write('\n');
+  }
+  // dataOnly + clean: TRUNCATE 在 DISABLE 之后 (FK 已禁则不被阻塞) ; 反序, 子表先.
+  if (opts.clean && opts.dataOnly) {
+    for (const t of [...tables].reverse()) {
+      out.write(`TRUNCATE TABLE ${tableRef(t, opts.noOwner)};\n`);
     }
+    out.write('\n');
+  }
+  if (!opts.schemaOnly) {
+    for (const t of tables) await dumpTableData(conn, t, opts, out);
+  }
+  if (fks.length) {
+    out.write('-- re-enable foreign keys\n');
+    for (const f of fks) {
+      out.write(`ALTER TABLE ${tableRef(f, opts.noOwner)} ENABLE CONSTRAINT "${f.constraint}";\n`);
+    }
+    out.write('\n');
+  }
+  for (const idx of indexes) {
+    await dumpIndexDdl(conn, idx, opts, out);
   }
 
   // 不写"尾部注释": DM 把末尾独立的纯注释片段当作空语句 → 解析报错 (回放会失败) .
@@ -471,4 +506,89 @@ async function dumpSequenceDdl(
   out.write(ddl);
   if (!ddl.endsWith(';')) out.write(';');
   out.write('\n\n');
+}
+
+/**
+ * 解析所导表的**用户索引** (GENERATED='N') : 跳过 PK/UNIQUE 背书索引与系统生成索引.
+ * 查所选表 owner 范围内的索引, JS 侧过滤到所选表集合.
+ */
+async function resolveIndexes(conn: Connection, tables: TableRef[]): Promise<IndexRef[]> {
+  const owners = [...new Set(tables.map((t) => t.owner))];
+  const ownerList = owners.map((o) => `'${escLit(o)}'`).join(', ');
+  const sql =
+    `SELECT OWNER, INDEX_NAME, TABLE_NAME FROM ALL_INDEXES ` +
+    `WHERE GENERATED = 'N' AND OWNER IN (${ownerList}) ORDER BY OWNER, TABLE_NAME, INDEX_NAME`;
+  const inSet = new Set(tables.map((t) => refKey(t.owner, t.name)));
+  const out: IndexRef[] = [];
+  try {
+    const res = await runStatement(conn, sql);
+    if (res.kind === 'query') {
+      for await (const row of res.rows) {
+        if (inSet.has(refKey(String(row.OWNER), String(row.TABLE_NAME)))) {
+          out.push({ owner: String(row.OWNER), name: String(row.INDEX_NAME) });
+        }
+      }
+    }
+  } catch {
+    process.stderr.write('dmdump: warning: ALL_INDEXES query failed, skipping indexes\n');
+  }
+  return out;
+}
+
+/** 单索引 DDL: GET_DDL('INDEX', ...) ; 默认去 owner 前缀 (索引名 + 表名两处) . 已是 CREATE OR REPLACE, 天然幂等 */
+async function dumpIndexDdl(
+  conn: Connection,
+  idx: IndexRef,
+  opts: DumpOptions,
+  out: NodeJS.WritableStream
+): Promise<void> {
+  if (opts.verbose) process.stderr.write(`dmdump: dumping index ${idx.owner}.${idx.name}\n`);
+  const sql = `SELECT DBMS_METADATA.GET_DDL('INDEX', '${escLit(idx.name)}', '${escLit(idx.owner)}') AS DDL FROM DUAL`;
+  let ddl = '';
+  try {
+    const res = await runStatement(conn, sql);
+    if (res.kind === 'query') {
+      for await (const row of res.rows) {
+        ddl = row.DDL == null ? '' : String(row.DDL);
+      }
+    }
+  } catch {
+    process.stderr.write(`dmdump: warning: GET_DDL failed for index ${idx.owner}.${idx.name}\n`);
+    return;
+  }
+  ddl = ddl.replace(/\r\n/g, '\n').trim();
+  if (!ddl) return;
+  if (opts.noOwner) ddl = ddl.split(`"${idx.owner}".`).join('');
+  out.write(ddl);
+  if (!ddl.endsWith(';')) out.write(';');
+  out.write('\n\n');
+}
+
+/** 解析所导表的 FK 约束 (CONSTRAINT_TYPE='R') : owner.name = 子表, constraint = 约束名 */
+async function resolveFks(conn: Connection, tables: TableRef[]): Promise<FkRef[]> {
+  const owners = [...new Set(tables.map((t) => t.owner))];
+  const ownerList = owners.map((o) => `'${escLit(o)}'`).join(', ');
+  const sql =
+    `SELECT OWNER, TABLE_NAME, CONSTRAINT_NAME FROM ALL_CONSTRAINTS ` +
+    `WHERE CONSTRAINT_TYPE = 'R' AND OWNER IN (${ownerList}) ` +
+    `ORDER BY OWNER, TABLE_NAME, CONSTRAINT_NAME`;
+  const inSet = new Set(tables.map((t) => refKey(t.owner, t.name)));
+  const out: FkRef[] = [];
+  try {
+    const res = await runStatement(conn, sql);
+    if (res.kind === 'query') {
+      for await (const row of res.rows) {
+        if (inSet.has(refKey(String(row.OWNER), String(row.TABLE_NAME)))) {
+          out.push({
+            owner: String(row.OWNER),
+            name: String(row.TABLE_NAME),
+            constraint: String(row.CONSTRAINT_NAME),
+          });
+        }
+      }
+    }
+  } catch {
+    process.stderr.write('dmdump: warning: ALL_CONSTRAINTS (FK) query failed, --disable-fk skipped\n');
+  }
+  return out;
 }

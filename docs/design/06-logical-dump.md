@@ -110,12 +110,15 @@ dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输
 
 1. ✅ `SET_TRANSFORM_PARAM`: 本机仅 `STORAGE` 生效, 其余 (`SEGMENT_ATTRIBUTES`/`SQLTERMINATOR`/`PRETTY`/`EMIT_SCHEMA`) 报不支持, 逐条 try/catch 跳过.
 2. ✅ **序列** (`GET_DDL('SEQUENCE', ...)`) -- 排在表前 (表默认值可能引用) ; 仅整 schema 导出 (无 `-t`) 时随出.
-3. ✅ **表 + 数据, 按 FK 依赖拓扑排序** (父表在前): 表 DDL 保持 `GET_DDL('TABLE')` 原样 (**PK/FK 内联, 不剥离**) , 用 `ALL_CONSTRAINTS` (R 型自 join 取 child→parent) 建依赖图 DFS 后序; 逐表 `CREATE TABLE` + 逐行 `INSERT` 交错. **父先建先灌 → 子表内联 FK 创建时父表已在、子数据引用的父行已存在**, 无需剥离/延后约束. 循环 FK 检测到 → 告警 + 尽力序 (回放可能需 `--disable-fk`, 见 v2b).
-4. ⏳ **索引** (`GET_DDL('INDEX', ...)`, 跳过 PK/UNIQUE 背书与系统生成的) -- v2b.
-5. ⏳ **视图 / 过程 / 函数 / 触发器** (按依赖, 末尾) -- v3.
+3. ✅ **表 + 数据, 按 FK 依赖拓扑排序** (父表在前): 表 DDL 保持 `GET_DDL('TABLE')` 原样 (**PK/FK 内联, 不剥离**) , 用 `ALL_CONSTRAINTS` (R 型自 join 取 child→parent) 建依赖图 DFS 后序. **父先建先灌 → 子表内联 FK 创建时父表已在, 子数据引用的父行已存在**, 无需剥离/延后约束. 循环 FK 检测到 → 告警 + 尽力序 (回放可能需 `--disable-fk`, 见 v2b). 注: 实际产物**分阶段** (全部建表 → 全部数据 → 索引; 见下 4-7 步) , 非逐表交错.
+4. ✅ **[可选 `--disable-fk`] 数据前 `ALTER TABLE ... DISABLE CONSTRAINT`** (全部 FK) -- 解循环 FK / 自引用行序; 默认关.
+5. ✅ **数据** (逐表 INSERT, 拓扑序).
+6. ✅ **[可选 `--disable-fk`] 数据后 `ENABLE CONSTRAINT`** (重校验).
+7. ✅ **用户索引** (`GET_DDL('INDEX', ...)`, `GENERATED='N'` 过滤约束/系统索引; GET_DDL 已是 `CREATE OR REPLACE` 天然幂等; 随所导表出, 不限 schema 级) -- v2b.
+8. ⏳ **视图 / 过程 / 函数 / 触发器** (按依赖, 末尾) -- v3.
 
 > **`--clean` 的 DROP/TRUNCATE 走反序** (子表先于父表, 避免 FK 阻塞) ; 表全部 drop 后再 drop 序列.
-> **循环 FK / 自引用行序** 拓扑排序覆盖不了, 计划用可选 `--disable-fk` (逐 FK `ALTER TABLE DISABLE`→灌→`ENABLE`, DM 实测可用) 解决, 默认关 (见 v2b).
+> **`--disable-fk`** (✅ v2b): `ALTER TABLE ... DISABLE/ENABLE CONSTRAINT` DM 实测可用; 数据前 DISABLE 全部 FK, 数据后 ENABLE (ENABLE 重校验, 数据真不一致会报错). 已真库验证: 自引用链 1←2←3 物理序违反时, 默认回放只载入 1 行 + FK 违反, `--disable-fk` 载入全 3 行且 FK 回到 ENABLED. **注: 仍解不了真·表级循环的 CREATE** (内联 FK 在 CREATE 时需引用表已存在; 真 A↔B 循环需 FK 文本剥离+ALTER 重建, 未做).
 
 ## 数据导出: INSERT 字面量转义
 
@@ -210,7 +213,8 @@ schema-only/data-only 仍每次指定 (对齐 pg_dump). `ifNotExists`: DM 支持
   - **落地修正记录** (与原设计冲突处, 后续接手务必知晓): ① `dbTypeName` 需 `extendedMetaData:true` 才有 (见上文 ⚠) ; ② 列类型直接从 `SELECT *` 的扩展元数据取, **未走 `ALL_TAB_COLUMNS`** (省一次查询, 列序天然对齐) ; ③ 本机 DM 上 `SET_TRANSFORM_PARAM` 仅 `STORAGE` 生效, `SEGMENT_ATTRIBUTES`/`SQLTERMINATOR`/`PRETTY`/`EMIT_SCHEMA` 均报不支持 (逐条 try/catch 跳过) , 故"去 owner"(默认; `--owner` 关闭) 靠**文本剥离 `"OWNER".` 前缀**实现 (非 `EMIT_SCHEMA`) ; ④ **不写尾部独立注释**: DM 把末尾纯注释片段当空语句会解析报错. (注: 2026-06-25 起脚本头也**不再写 `\set ON_ERROR_STOP on`** - 它是 dmsql 专属元命令, disql 等回放会报错; 去掉后无元命令 flush 缓冲, 前导注释附着到首条 SQL 安全, 已真库验证. 遇错即停改由回放端 `dmsql -v ON_ERROR_STOP=on -f`.)
 - **v2a ✅ 已实现**: 整 schema 有序导出的核心 - **序列** (`GET_DDL('SEQUENCE')`) + **表按 FK 依赖拓扑排序** (父表先建先灌, 见下"落地修正"). 序列仅在 schema 级导出 (无 `-t`) 时随出; `--clean` 的 DROP/TRUNCATE 改为**反序** (子表先, 避免 FK 阻塞) , 表 DROP 后再 DROP 序列. 真库 round-trip 通过 (DV2SRC 含序列+父子表 FK → 别 schema 回放: 序列/2+2 行/FK 全部重建, `--clean` 二次回放幂等).
   - **落地修正 (与原设计冲突, 接手务必知晓)**: 原设计的 "FK 延后" 两条路在本机 DM **全不支持** - `GET_DDL('REF_CONSTRAINT',...)` 报"无效的对象类型", `SET_TRANSFORM_PARAM('REF_CONSTRAINTS'/'CONSTRAINTS_AS_ALTER', ...)` 报"非法的参数数据". 故改用**拓扑排序**: 表 DDL 保持 `GET_DDL('TABLE')` 原样 (PK/FK 内联) , 用 `ALL_CONSTRAINTS` (CONSTRAINT_TYPE='R' join 自身取 child→parent) 建依赖图, DFS 后序排父表在前. 纯函数 `orderByDependency(keys, edges)` (单测 6 例) . **不处理循环 FK** (A↔B): 检测到环 → 告警 + 尽力序 (回放可能需手工). `CONSTRAINTS=false` 参数本机**不报错** (区别于上面两个) 但未验证实际剥离效果, 未采用.
-- **v2b**: 索引 (`GET_DDL('INDEX')` 已验证可用, 但需甄别: 2 表实测冒出 6 个索引, PK 背书的可滤 `ALL_CONSTRAINTS`, 还有 `INDEX335555xx` 系统名待甄别) ; 大表 CSV 路; **可选 `--disable-fk`** (拓扑排序覆盖不了**循环 FK** 与**自引用行序**; DM 无全局 FK 开关, 但 `ALTER TABLE ... DISABLE/ENABLE CONSTRAINT` 实测可用 → 逐 FK 在数据前 DISABLE, 数据后 ENABLE; 需枚举 `ALL_CONSTRAINTS` R 型 + 真库测循环/自引用; 默认关).
+- **v2b ✅ 已实现 (索引 + `--disable-fk`)**: 用户索引导出 - `ALL_INDEXES` 过滤 **`GENERATED='N'`** (干净隔离: PK/UNIQUE 背书与系统索引 `INDEX335555xx` 都是 `GENERATED='Y'`) , `GET_DDL('INDEX')` (已是 `CREATE OR REPLACE` 天然幂等; STORAGE 经 `SET_TRANSFORM_PARAM` 去掉) , 数据后建, 随所导表出 (不限 schema 级) . 可选 `--disable-fk` (+ `--no-disable-fk` / config `disableFk`) : 枚举 `ALL_CONSTRAINTS` R 型, 数据前 `DISABLE`, 数据后 `ENABLE` (重校验) . dump 改为**分阶段** (序列 → 建表 → [禁 FK] → 数据 → [启 FK] → 索引) . 真库验证 + 集成测试加索引/disable-fk 断言. **未做**: 真·表级循环 FK 的 CREATE (需 FK 文本剥离) .
+- **v2c**: 大表数据走 CSV (复用 `\copy`) 而非逐行 INSERT (产物变"目录束") .
 - **v3**: 视图/过程/函数/触发器 DDL.
 - **可选 A**: `--dump --native` → 检测并 spawn `dexp` (装了工具时) , 纯参数转发; 未装则报清晰错误.
 

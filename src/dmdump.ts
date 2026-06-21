@@ -129,6 +129,15 @@ program
   .addOption(
     new Option('--no-if-not-exists', 'override config dump.ifNotExists').helpGroup('Output content')
   )
+  .addOption(
+    new Option(
+      '--disable-fk',
+      'DISABLE foreign keys before data load, ENABLE after (for circular / self-referencing FK)'
+    ).helpGroup('Output content')
+  )
+  .addOption(
+    new Option('--no-disable-fk', 'override config dump.disableFk').helpGroup('Output content')
+  )
   // owner 限定默认关闭 (利于迁移) ; --owner 保留 "OWNER"."TABLE", --no-owner 覆盖 config 关掉.
   .addOption(
     new Option('--owner', 'keep owner-qualified names "OWNER"."TABLE" (default: dropped)').helpGroup(
@@ -241,6 +250,7 @@ Environment:
     const ifExists = Boolean(opts.ifExists ?? cfg.ifExists);
     let ifNotExists = Boolean(opts.ifNotExists ?? cfg.ifNotExists);
     const owner = Boolean(opts.owner ?? cfg.owner);
+    const disableFk = Boolean(opts.disableFk ?? cfg.disableFk);
     const targetSchema = (opts.targetSchema ?? cfg.targetSchema) as string | undefined;
 
     // clean 与 if-not-exists 互斥: clean 已 DROP+CREATE, IF NOT EXISTS 无意义且语义冲突.
@@ -270,6 +280,7 @@ Environment:
       clean,
       ifExists,
       ifNotExists,
+      disableFk,
       // 默认 noOwner=true (利于迁移) ; owner=true 保留 owner 限定
       noOwner: !owner,
       targetSchema,

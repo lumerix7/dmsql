@@ -83,6 +83,7 @@ function baseOpts(over: Partial<DumpOptions>): DumpOptions {
     clean: false,
     ifExists: false,
     ifNotExists: false,
+    disableFk: false,
     noOwner: true,
     defaultSchema: 'APP',
     verbose: false,
