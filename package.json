@@ -1,9 +1,10 @@
 {
   "name": "@damengdb/dmsql",
   "version": "0.1.0",
-  "description": "达梦数据库命令行工具（psql 风格）- 支持非交互执行与多连接管理",
+  "description": "达梦数据库命令行工具 (psql 风格) - 支持非交互执行与多连接管理",
   "bin": {
-    "dmsql": "dist/cli.js"
+    "dmsql": "dist/cli.js",
+    "dmdump": "dist/dmdump.js"
   },
   "publishConfig": {
     "access": "public"

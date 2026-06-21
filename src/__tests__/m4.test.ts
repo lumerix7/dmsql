@@ -215,7 +215,7 @@ describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', ()
     expect(p.port).toBe(5236);
   });
 
-  it('-C 指定未定义的 service 抛错', async () => {
+  it('--service 指定未定义的 service 抛错', async () => {
     const cm = new ConfigManager();
     await cm.load();
     expect(() => cm.resolveConnection({ service: 'nope' })).toThrow(/not found/);

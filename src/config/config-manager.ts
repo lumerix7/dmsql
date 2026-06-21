@@ -1,7 +1,7 @@
 /**
  * 配置管理 - 合并 配置文件 + 环境变量 + CLI flag
  *
- * 优先级 (高 → 低) : CLI flag > 命名 service(-C) > 环境变量(DM*) > 内置默认
+ * 优先级 (高 → 低) : CLI flag > 命名 service(--service) > 环境变量(DM*) > 内置默认
  *
  * 全局配置文件 (~/.config/dmsql/config.{yaml,yml,json}, 对齐 libpq pg_service.conf) 结构:
  *   {
@@ -42,7 +42,7 @@ export interface ConnectionFlags {
   port?: number;
   user?: string;
   schema?: string;
-  service?: string; // 命名 service (-C)
+  service?: string; // 命名 service (--service)
 }
 
 const DEFAULTS = {
@@ -95,7 +95,7 @@ export class ConfigManager {
   resolveConnection(flags: ConnectionFlags): ConnectionParams {
     const env = readEnv();
 
-    // 命名 service 只在显式 -C / \cservice 指定时使用; 普通 CLI 不隐式混入 services.
+    // 命名 service 只在显式 --service / \cservice 指定时使用; 普通 CLI 不隐式混入 services.
     const svc: Service =
       (flags.service && this.fileConfig.services?.[flags.service]) || {};
 

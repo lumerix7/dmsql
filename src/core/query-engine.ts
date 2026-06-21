@@ -37,7 +37,10 @@ export async function runStatement(
   sql: string,
   binds: unknown[] = [],
   batch = DEFAULT_BATCH,
-  autoCommit = true
+  autoCommit = true,
+  // 默认 false: dmdb 的 metaData 默认只含列名 (无 dbTypeName) ; 仅 dmdump 等需要按列类型
+  // 决策的调用方开启, 拿回 dbTypeName/precision/scale/nullable. 对 dmsql 显示路径无影响.
+  extendedMetaData = false
 ): Promise<StatementResult> {
   const raw = conn.raw();
   let result: dmdb.Result<Row>;
@@ -46,7 +49,9 @@ export async function runStatement(
       resultSet: true,
       outFormat: dmdb.OUT_FORMAT_OBJECT,
       autoCommit,
-    });
+      // dmdb 类型未声明 extendedMetaData (node-oracledb 风格扩展) , 故经 unknown 透传
+      ...(extendedMetaData ? ({ extendedMetaData: true } as Record<string, unknown>) : {}),
+    } as dmdb.ExecuteOptions);
   } catch (error) {
     throw mapError(error, sql);
   }

@@ -1,0 +1,129 @@
+/**
+ * dmdump 单测: toSqlLiteral 全类型字面量转义 + buildResolveSql 关键片段.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { toSqlLiteral } from '../dump/literal';
+import { buildResolveSql, type DumpOptions } from '../dump/dumper';
+
+describe('toSqlLiteral', () => {
+  it('NULL / undefined → NULL (任何列类型)', () => {
+    expect(toSqlLiteral(null, 'VARCHAR')).toBe('NULL');
+    expect(toSqlLiteral(undefined, 'NUMBER')).toBe('NULL');
+    expect(toSqlLiteral(null, 'BLOB')).toBe('NULL');
+  });
+
+  it('字符串列: 加引号, 内部单引号翻倍', () => {
+    expect(toSqlLiteral('abc', 'VARCHAR')).toBe("'abc'");
+    expect(toSqlLiteral("O'Brien", 'VARCHAR2')).toBe("'O''Brien'");
+    expect(toSqlLiteral('', 'CHAR')).toBe("''");
+    expect(toSqlLiteral('多行\n文本', 'CLOB')).toBe("'多行\n文本'");
+  });
+
+  it('关键: 数字串在 NUMBER 列不加引号 (按列类型, 非 JS 值类型)', () => {
+    // 全局 fetchAsString 让 NUMBER 也成 JS string; 必须靠列类型区分
+    expect(toSqlLiteral('123', 'NUMBER')).toBe('123');
+    expect(toSqlLiteral('123', 'VARCHAR')).toBe("'123'");
+    expect(toSqlLiteral('3.14159', 'NUMBER')).toBe('3.14159');
+    expect(toSqlLiteral('12345678901234567890', 'NUMBER')).toBe('12345678901234567890');
+  });
+
+  it('整数 / BIGINT: 原样十进制', () => {
+    expect(toSqlLiteral('42', 'INT')).toBe('42');
+    expect(toSqlLiteral(42, 'INTEGER')).toBe('42');
+    expect(toSqlLiteral(9007199254740993n, 'BIGINT')).toBe('9007199254740993');
+  });
+
+  it('FLOAT/DOUBLE: 原样; 特殊值 NaN/Infinity → NULL (无合法裸字面量)', () => {
+    expect(toSqlLiteral('1.5', 'DOUBLE')).toBe('1.5');
+    expect(toSqlLiteral(NaN, 'FLOAT')).toBe('NULL');
+    expect(toSqlLiteral(Infinity, 'FLOAT')).toBe('NULL');
+  });
+
+  it('DATE: TO_DATE 显式格式 (Date 与 string 两路)', () => {
+    const d = new Date(2024, 0, 2, 3, 4, 5); // 本地时间 2024-01-02 03:04:05
+    expect(toSqlLiteral(d, 'DATE')).toBe("TO_DATE('2024-01-02 03:04:05', 'YYYY-MM-DD HH24:MI:SS')");
+    expect(toSqlLiteral('2024-01-02 03:04:05', 'DATE')).toBe(
+      "TO_DATE('2024-01-02 03:04:05', 'YYYY-MM-DD HH24:MI:SS')"
+    );
+  });
+
+  it('TIMESTAMP: TO_TIMESTAMP 带小数秒', () => {
+    const d = new Date(2024, 0, 2, 3, 4, 5, 678);
+    expect(toSqlLiteral(d, 'TIMESTAMP')).toBe(
+      "TO_TIMESTAMP('2024-01-02 03:04:05.678', 'YYYY-MM-DD HH24:MI:SS.FF')"
+    );
+    expect(toSqlLiteral('2024-01-02 03:04:05.000000', 'TIMESTAMP WITH TIME ZONE')).toBe(
+      "TO_TIMESTAMP('2024-01-02 03:04:05.000000', 'YYYY-MM-DD HH24:MI:SS.FF')"
+    );
+  });
+
+  it('BLOB/二进制: HEXTORAW (Buffer → hex 大写)', () => {
+    expect(toSqlLiteral(Buffer.from([0xaa, 0xbb, 0x01]), 'BLOB')).toBe("HEXTORAW('AABB01')");
+    expect(toSqlLiteral(Buffer.alloc(0), 'BLOB')).toBe("HEXTORAW('')");
+    // string 形式去 0x 前缀
+    expect(toSqlLiteral('0xDEAD', 'VARBINARY')).toBe("HEXTORAW('DEAD')");
+    expect(toSqlLiteral('beef', 'RAW')).toBe("HEXTORAW('BEEF')");
+  });
+
+  it('未知类型: 退化为字符串引号 (最安全, 不产出非法裸 token)', () => {
+    expect(toSqlLiteral('x', 'SOME_UDT')).toBe("'x'");
+    expect(toSqlLiteral('x', undefined)).toBe("'x'");
+  });
+});
+
+function baseOpts(over: Partial<DumpOptions>): DumpOptions {
+  return {
+    schemas: [],
+    excludeSchemas: [],
+    tables: [],
+    excludeTables: [],
+    schemaOnly: false,
+    dataOnly: false,
+    clean: false,
+    ifExists: false,
+    noOwner: true,
+    defaultSchema: 'APP',
+    verbose: false,
+    version: '0.0.0',
+    generatedAt: 'now',
+    ...over,
+  };
+}
+
+describe('buildResolveSql', () => {
+  it('无 -n/-t: 限定连接缺省 schema', () => {
+    const sql = buildResolveSql(baseOpts({}));
+    expect(sql).toContain('FROM ALL_TABLES');
+    expect(sql).toContain("UPPER(OWNER) = UPPER('APP')");
+    expect(sql).toContain('ORDER BY OWNER, TABLE_NAME');
+  });
+
+  it('-t 通配: * → %, 大小写不敏感匹配', () => {
+    const sql = buildResolveSql(baseOpts({ tables: ['patrol_*'] }));
+    expect(sql).toContain("UPPER(TABLE_NAME) LIKE UPPER('patrol_%')");
+  });
+
+  it('-t owner.name: 解析出 owner 段', () => {
+    const sql = buildResolveSql(baseOpts({ tables: ['APP.t1'] }));
+    expect(sql).toContain("UPPER(OWNER) LIKE UPPER('APP')");
+    expect(sql).toContain("UPPER(TABLE_NAME) LIKE UPPER('t1')");
+  });
+
+  it('-n include schema 集合', () => {
+    const sql = buildResolveSql(baseOpts({ schemas: ['APP', 'OPS'] }));
+    expect(sql).toContain("UPPER(OWNER) LIKE UPPER('APP')");
+    expect(sql).toContain("UPPER(OWNER) LIKE UPPER('OPS')");
+  });
+
+  it('-N/-T 生成 NOT 子句', () => {
+    const sql = buildResolveSql(baseOpts({ excludeSchemas: ['SYS%'], excludeTables: ['tmp_*'] }));
+    expect(sql).toContain("NOT UPPER(OWNER) LIKE UPPER('SYS%')");
+    expect(sql).toContain("NOT (1=1 AND UPPER(TABLE_NAME) LIKE UPPER('tmp_%'))");
+  });
+
+  it('转义单引号防注入', () => {
+    const sql = buildResolveSql(baseOpts({ tables: ["x'y"] }));
+    expect(sql).toContain("UPPER(TABLE_NAME) LIKE UPPER('x''y')");
+  });
+});

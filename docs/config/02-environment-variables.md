@@ -19,7 +19,7 @@
 CLI flag > service > DM* > 内置默认
 ```
 
-各字段独立解析. **显式 `-C` / `\cservice` 选择的 service 覆盖环境变量** -- 当某 service 的对应字段非空时, 覆盖该 `DM*` 变量.
+各字段独立解析. **显式 `--service` / `\cservice` 选择的 service 覆盖环境变量** -- 当某 service 的对应字段非空时, 覆盖该 `DM*` 变量.
 
 ### 示例
 

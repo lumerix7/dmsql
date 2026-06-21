@@ -6,6 +6,8 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dmsql"
 CONFIG_PATH="$CONFIG_DIR/config.yaml"
 PACKAGE_NAME="@damengdb/dmsql"
 BIN_NAME="dmsql"
+# 同包多 bin: dmsql (主程序) + dmdump (逻辑导出) ; npm i -g 按 package.json bin 各 key 自动建软链.
+DUMP_BIN_NAME="dmdump"
 AUTO_YES=0
 
 usage() {
@@ -41,7 +43,7 @@ if [[ "$AUTO_YES" -ne 1 ]]; then
   cat <<EOF
 This will:
   - npm install dependencies
-  - npm pack + npm install -g $PACKAGE_NAME (global '$BIN_NAME' command)
+  - npm pack + npm install -g $PACKAGE_NAME (global '$BIN_NAME' and '$DUMP_BIN_NAME' commands)
   - create $CONFIG_PATH (if absent)
 EOF
   read -r -n 1 -p "Proceed? [y/N] " ANSWER
@@ -67,7 +69,7 @@ npm uninstall -g "$PACKAGE_NAME" >/dev/null 2>&1 || true
 echo "Packing $PACKAGE_NAME for copy-style global install..."
 PACKAGE_TARBALL="$(npm pack --quiet | tail -n1)"
 
-echo "Installing $PACKAGE_NAME globally as $BIN_NAME..."
+echo "Installing $PACKAGE_NAME globally as $BIN_NAME + $DUMP_BIN_NAME..."
 npm install -g "./$PACKAGE_TARBALL"
 rm -f "./$PACKAGE_TARBALL"
 
@@ -90,6 +92,9 @@ Next:
    use the DMPASSWORD env var, or pass -W to be prompted at runtime.
 2. List configured services, then test one by name (quote V\$ views with single quotes):
    $BIN_NAME --list-services
-   $BIN_NAME -C <service-name> -c 'select * from v\$version'
-   $BIN_NAME -C <service-name> -c '\dt'
+   $BIN_NAME --service <service-name> -c 'select * from v\$version'
+   $BIN_NAME --service <service-name> -c '\dt'
+3. Dump a table (or schema) to a replayable .sql, then replay with $BIN_NAME -f:
+   $DUMP_BIN_NAME --service <service-name> -t <table> -f backup.sql
+   $BIN_NAME --service <other-service> -f backup.sql
 EOF

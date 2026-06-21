@@ -32,11 +32,11 @@ dmsql -c "select * from dual"                     # 执行 SQL 后退出
 dmsql -f script.sql                               # 执行脚本文件
 echo "select 1" | dmsql                           # 管道 stdin
 dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."     # 显式连接参数
-dmsql -C prod -c "..."                            # 使用命名 service
+dmsql --service prod -c "..."                     # 使用命名 service
 dmsql -c "select * from t" -o out.csv --csv -t    # 导出 CSV (无表头)
 dmsql myschema -c "select 1"                      # 位置参数 [SCHEMA [USERNAME]] (等价 --schema/-U)
 dmsql myschema SYSDBA -c "select 1"               # --schema/-U flag 优先于位置参数
-dmsql -C prod -l                                  # 列 schema 后退出 (DM 无独立 database, 等价 \dn)
+dmsql --service prod -l                           # 列 schema 后退出 (DM 无独立 database, 等价 \dn)
 dmsql --list-services                             # 列配置里的 service 后退出 (不连库, dmsql 特有)
 ```
 
@@ -56,19 +56,19 @@ dmsql -c "select * from v\$version"     # 或: 转义 $
 
 ## 连接配置
 
-连接参数优先级 (高 → 低, 与 psql/libpq 一致): CLI flag (`-h`/`-p`/`-U`/`--schema`) > 显式选择的配置文件 service (`-C`) > `DM*` 环境变量 > 内置默认. 不带 `-C` 时不读取 `services`; 各字段独立解析.
+连接参数优先级 (高 → 低, 与 psql/libpq 一致): CLI flag (`-h`/`-p`/`-U`/`--schema`) > 显式选择的配置文件 service (`--service`) > `DM*` 环境变量 > 内置默认. 不带 `--service` 时不读取 `services`; 各字段独立解析.
 
 > **DM 没有独立的 database**: DM 是 schema 级 (类 Oracle), 一个实例只有一个库. 故 psql 的 `-d`/`DBNAME` 概念在 dmsql 里归并为 **schema** -- 用 `--schema` (或位置参数). 为照顾 psql 习惯, `-d, --database` 仍可用, 但会告警并映射到 `--schema`.
 
 环境变量: `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMSCHEMA` (`DMDATABASE` 作为兼容回退映射到 schema).
 
-**密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 显式 `-C` service 的配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
+**密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 显式 `--service` 的配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
 
 `~/.dmpass` (仿 psql `.pgpass`, 按 DM 去掉 database 段) : 每行 `host:port:user:password` (DM 无独立 database, 密码按用户认证, 与 schema 无关), 字段可用 `*`
 通配, `\:` `\\` 转义, `#` 注释. 文件须 `chmod 600` (否则被忽略) . 可用 `DMPASSFILE` 改路径.
 
 配置文件: 仅全局 `~/.config/dmsql/config.{yaml,yml,json}` (**优先 YAML**, `install.sh` 默认生成
-`config.yaml`; 对齐 psql 的全局 `pg_service.conf`, 不做项目级向上查找) . service 只在 `-C <name>` 或 REPL `\cservice <name>` 显式选择时使用; 按项目覆盖也可用 `DM*` 环境变量 / direnv. `.dmsqlrc` 留待将来做 `.psqlrc` 式启动脚本, 当前不读取.
+`config.yaml`; 对齐 psql 的全局 `pg_service.conf`, 不做项目级向上查找) . service 只在 `--service <name>` 或 REPL `\cservice <name>` 显式选择时使用; 按项目覆盖也可用 `DM*` 环境变量 / direnv. `.dmsqlrc` 留待将来做 `.psqlrc` 式启动脚本, 当前不读取.
 
 **支持的参数** (命名对齐 libpq/psql) : `services.<name>` 下的 `host` / `port` / `user` / `password`(可选, 建议改用 DMPASSWORD 或 .dmpass) /
 `schema`(可选, 要连接的 schema; DM 无 `dbname` 字段). YAML 示例 (见 `config.example.yaml`) :
@@ -88,7 +88,7 @@ services:
 直接运行 `dmsql` (终端中, 无 `-c`/`-f`) 进入 psql 风格交互终端:
 
 ```
-$ dmsql -C local
+$ dmsql --service local
 dmsql (0.1.0, server DM Database Server 64 V8)
 Type "help" for help.
 local=# select * from dual;
@@ -219,6 +219,30 @@ dmsql -c "\copy t to t.txt csv null 'NULL' delimiter '|'" # NULL 占位 + 自定
 
 选项: `csv`/`tsv`, `header`, `null '<串>'` (导出写它/导入遇它转 NULL), `delimiter '<字符>'` (覆盖默认 `,`/`\t`).
 
+## 逻辑导出 dmdump (对齐 pg_dump)
+
+随包附带独立可执行 `dmdump` (与 `dmsql` 同包多 bin, 对齐 psql 世界的 `pg_dump`) -- 把表的结构 + 数据导成纯 `.sql`, 用 `dmsql -f` 回放重建, 零外部依赖 (不需要 DM 客户端的 `dexp`/`dimp`).
+
+```bash
+dmdump --service prod                       # 当前/指定 schema 全部表 (DDL+数据) → stdout
+dmdump --service prod -t patrol_point       # 单表
+dmdump --service prod -t 'patrol_*'         # 通配 (* → %, ? → _)
+dmdump --service prod -n APP -N SYS%        # include/exclude schema (可重复)
+dmdump --service prod --schema-only         # 仅 DDL
+dmdump --service prod --data-only           # 仅数据 (逐行 INSERT)
+dmdump --service prod --target-schema DEV   # 脚本头注入 SET SCHEMA "DEV"
+dmdump --service prod -f backup.sql         # 写文件 (-f 是输出文件)
+
+dmsql  --service dev -f backup.sql          # 回放 (无 dmrestore)
+```
+
+- 连接 flag 与位置参数复用 `dmsql` (`-h -p -U -W -w --schema --service` + `[schema] [username]`); 密码同样绝不上命令行.
+- 对象选择 `-n`/`-N`/`-t`/`-T` (均可重复, 通配; `-t` 支持 `owner.name`); 内容 `--schema-only`/`--data-only`/`-c|--clean`(+`--if-exists`)/`--owner`/`--target-schema`; 输出 `-f`/`-F plain`/`-v`. 完整清单: `dmdump -?`.
+- **owner**: 默认去掉 owner 限定 (利于迁移, 对齐 `pg_dump --no-owner` 精神); 用 `--owner` 保留 `"OWNER"."TABLE"`.
+- 字面量按列类型精确转义 (数值不加引号 / 字符引号 / `TO_DATE`·`TO_TIMESTAMP` / `HEXTORAW`); 脚本头 `\set ON_ERROR_STOP on`.
+- 注意 **DM 的 DDL 自动提交**: 含 DDL 的回放无法整体回滚; 仅 `--data-only` 进已存在的表才能配 `dmsql -1` 原子.
+- v1 范围: 单表/通配多表的表 DDL + 数据. 序列/索引/外键排序, 视图/过程, 大表 CSV 路见 [设计文档](docs/design/06-logical-dump.md).
+
 ## 单事务 -1 (M4)
 
 ```bash
@@ -250,7 +274,7 @@ psql 风格变量, REPL 与 `-c`/`-f` 通用. `\set` 是元命令, 只改本地�
 命令行用 `-v NAME=VALUE` (别名 `--set`) 预置, 优先级高于自动变量.
 
 ```bash
-dmsql -C local -c '\set q hello' -c "select :'q' from dual"   # 字符串字面量: 'hello'
+dmsql --service local -c '\set q hello' -c "select :'q' from dual"   # 字符串字面量: 'hello'
 ```
 
 REPL 内:

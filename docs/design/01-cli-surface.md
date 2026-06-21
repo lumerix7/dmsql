@@ -13,9 +13,9 @@
 | `-w, --no-password`      | `-w, --no-password`               | 从不提示输入密码 |
 | `-d, --dbname`           | `--schema`                        | DM 无独立 database, 故用 `--schema` 指定要连接的 schema |
 | `-d, --dbname` (兼容)    | `-d, --database`                  | psql 兼容别名: **告警**并映射到 `--schema` |
-| `service=` / `PGSERVICE` | `-C, --service <name>`            | 用配置文件里的命名 service (对齐 `pg_service.conf`)  |
+| `service=` / `PGSERVICE` | `--service <name>`                | 用配置文件里的命名 service (对齐 `pg_service.conf`)  |
 
-> **密码 (对齐 psql) **: 不提供命令行明文密码 flag. 解析顺序: `-W` 强制提示 > 显式 `-C` service 的配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` >  (TTY 下) 提示输入 (隐藏回显) ; `-w` 从不提示.
+> **密码 (对齐 psql) **: 不提供命令行明文密码 flag. 解析顺序: `-W` 强制提示 > 显式 `--service` service 的配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` >  (TTY 下) 提示输入 (隐藏回显) ; `-w` 从不提示.
 
 
 ## 执行 flag (非交互核心, M1 已实现)
@@ -59,7 +59,7 @@
 
 `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMSCHEMA` (`DMDATABASE` 作为兼容回退映射到 schema).
 
-**解析优先级 (高 → 低, 与 psql/libpq 一致) **: CLI flag > 显式选择的配置文件 service (`-C`) > `DM*` 环境变量 > 内置默认 (命令行覆盖一切; 各字段独立解析) .
+**解析优先级 (高 → 低, 与 psql/libpq 一致) **: CLI flag > 显式选择的配置文件 service (`--service`) > `DM*` 环境变量 > 内置默认 (命令行覆盖一切; 各字段独立解析) .
 
 
 ## 非交互执行流 (M1)
@@ -70,7 +70,7 @@ dmsql -f script.sql                          # 执行文件
 echo "select 1" | dmsql                      # 管道 stdin
 dmsql -c "select * from t" -o out.csv --csv -t   # 导出 CSV, 无表头
 dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."    # 显式连接
-dmsql -C prod -c "..."                       # 命名连接
+dmsql --service prod -c "..."                    # 命名连接
 dmsql myschema SYSDBA -c "..."               # 位置参数 [SCHEMA [USERNAME]] (--schema/-U 优先)
 ```
 

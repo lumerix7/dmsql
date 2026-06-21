@@ -13,7 +13,7 @@
 | `-U, --username <user>`   | 用户名 (内置默认 `SYSDBA`) |
 | `--schema <schema>`       | 要连接的 schema; DM 无独立 database |
 | `-d, --database <schema>` | psql 兼容别名; **告警**并映射到 `--schema` |
-| `-C, --service <name>`    | 用配置文件的命名 service; 对齐 `pg_service.conf` |
+| `--service <name>`        | 用配置文件的命名 service; 对齐 `pg_service.conf` |
 | `-W, --password`          | 强制提示输入密码; 见 [03-passwords.md](03-passwords.md) |
 | `-w, --no-password`       | 从不提示密码 |
 
@@ -28,7 +28,7 @@ dmsql myschema SYSDBA     # 等价 --schema myschema -U SYSDBA
 ```
 
 schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位置参数 >
-显式 `-C` 选择的配置文件 service > `DM*` 环境变量 > 内置默认 (各字段独立解析). `-U` flag 同理优先于位置参数.
+显式 `--service` 选择的配置文件 service > `DM*` 环境变量 > 内置默认 (各字段独立解析). `-U` flag 同理优先于位置参数.
 
 
 ## 执行
@@ -100,3 +100,25 @@ schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位
 > 源码: CLI 在 [`src/cli.ts`](../../src/cli.ts), REPL `\pset` 在 [`src/repl/pset.ts`](../../src/repl/pset.ts), 分页在 [`src/repl/shell.ts`](../../src/repl/shell.ts).
 
 布尔项 (`tuples_only`/`expanded`/`pager`) : `on|true|1|yes` (大小写不敏感) 视为开, 其余视为关.
+
+
+## 逻辑导出 `dmdump`
+
+同包的第二个 bin (对齐 `pg_dump`) , 把表结构 + 数据导成纯 `.sql`, 用 `dmsql -f` 回放. **连接 flag 与位置参数复用上文 `dmsql` 的同名定义** (`-h -p -U -W -w --schema --service` + `[SCHEMA [USERNAME]]`, 密码解析同) ; 下面只列 dmdump 专属选项. 完整定义见 [`src/dmdump.ts`](../../src/dmdump.ts); 运行期帮助 `dmdump -?` (注意 dmdump 的 help 是 `-?`, `-h` 留给 host) . 设计与限制见 [`docs/design/06-logical-dump.md`](../design/06-logical-dump.md).
+
+| flag                       | 说明 |
+|----------------------------|------|
+| `-n, --include-schema <p>` | 导出匹配 schema 的表 (可重复, 通配) |
+| `-N, --exclude-schema <p>` | 排除匹配 schema (可重复) |
+| `-t, --table <p>`          | 导出匹配表 (可重复, 通配, 支持 `owner.name`) |
+| `-T, --exclude-table <p>`  | 排除匹配表 (可重复) |
+| `-a, --data-only`          | 仅数据 (与 `-s` 互斥) |
+| `-s, --schema-only`        | 仅 DDL (与 `-a` 互斥) |
+| `-c, --clean`              | 重建/载入前发 `DROP` (data-only 时 `TRUNCATE`) |
+| `--if-exists`              | 配合 `--clean` 用 `IF EXISTS` |
+| `--owner`                  | 保留 `"OWNER"."TABLE"` 前缀; **默认去除** (利于迁移) |
+| `--target-schema <name>`   | 脚本头注入 `SET SCHEMA "<name>"` (与 `--owner` 互斥, 同给告警) |
+| `-f, --file <path>`        | 输出文件 (默认 stdout; 注意: dmsql 里 `-f` 是输入脚本) |
+| `-F, --format <fmt>`       | 仅支持 `plain`/`p` (.sql) ; 其它报错 |
+| `-v, --verbose`            | 进度写 stderr |
+| `-?, --help` / `-V`        | 帮助 / 版本 |

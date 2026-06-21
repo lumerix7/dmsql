@@ -1,6 +1,6 @@
 # 逻辑导出 / 导入 (dump / restore) -- 设计 (未实现)
 
-> 状态: **设计阶段, 暂不实现**. 决策见下; 落地分期见末尾.
+> 状态: **设计定稿, 暂不实现**. 形态已定 (独立 bin `dmdump`, 见下) ; 落地分期见末尾.
 
 ## 背景与决策
 
@@ -18,6 +18,34 @@ roadmap 原有一项 "封装 DM 的 `dexp`/`dimp` 导入导出". 评估后:
 
 `dexp`/`dimp` 封装 (方案 A) 仅作为**可选的"环境已装工具时"快捷转发**后置, 不作主力.
 
+### 形态决策 (已定稿): 独立 bin `dmdump`
+
+导出做成**独立可执行 `dmdump`**, 与主程序 `dmsql` 同包多 bin -- 而**不是** `dmsql` 的一个 flag,
+也**不是** `dmsql dump` 子命令. 理由:
+
+1. **对齐 psql**: 整个项目的立身之本是镜像 psql; psql 世界里 dump 从来是独立的 `pg_dump`,
+   既非 `psql --dump` 也非 `psql dump`. 独立 bin = 最对齐.
+2. **flag 冲突**: `dmsql` 已占用 `-t`(=`--tuples-only`, 恰是 pg_dump 的 `--table`) , `-c`(command) ,
+   `--service`(service) , `-F`(field-separator) , `-f`(file) . dump 想要的 `-t table`/`-a`/`-s`/`-n` 塞进
+   `dmsql` 会正面撞车; 独立 bin 里这些短选项才自由可用.
+3. **子命令破坏模型, 且与位置参数打架**: psql/dmsql 无任何子命令 (只有 flag + 位置参数 + 元命令) .
+   `dmsql dump` 会被 commander 当成 `[schema]` 位置参数吃掉 -- 故否决.
+4. **不做 `dmrestore`**: `pg_restore` 只为 pg_dump 的 custom/archive 格式存在; 本方案产出纯 `.sql`,
+   回放即 `dmsql -f`, 天然无需还原 bin.
+
+**打包**: `package.json` `bin` 改为对象 `{ "dmsql": "dist/cli.js", "dmdump": "dist/dmdump.js" }`;
+esbuild 增第二 entry; `install.sh` 文案/清理补第二个 bin 名 (`npm i -g` 会按 `bin` 每个 key 自动建
+软链, 无需手写 symlink) . dump 逻辑落 `src/dump/`, 两个入口共用 core (`core/connection`,
+`core/query-engine` 的全局 `fetchAsString/fetchAsBuffer`, `render`, `meta/catalog`) , 零重复.
+命名取 `dmdump` (无下划线, 随 `dmsql`/DM 自家 `dexp`/`dimp` 的 house style; 不取 `dm_dump`) .
+
+**单包 vs 拆包 / 包名 (已定)**: **单包多 bin, 不拆独立包**. 拆 `@damengdb/dmdump` 独立包要么复制
+core 要么再抽第三个共享库 (3 包 monorepo) , 而用 dmdump 者必装 dmsql, 独立安装收益≈0, 否决.
+**包名维持 `@damengdb/dmsql` 不改** (`dmcli`/`dm-client` 等): 当前未发布, 且不一定发布, 包 `name`
+仅 `npm publish`/`npm i <name>` 才有意义, 用户实际敲的 `dmsql`/`dmdump` 来自 `bin` 的 key 而非
+`name`; dmsql 是旗舰与项目身份 (类比 `typescript` 包发 `tsc`/`tsserver`) . 若将来真扩成大套件
+(5+ 工具) 再考虑改伞名.
+
 ## 目标 / 非目标
 
 目标 (v1):
@@ -34,30 +62,40 @@ roadmap 原有一项 "封装 DM 的 `dexp`/`dimp` 导入导出". 评估后:
 - 跨 DM 大版本/异构库迁移保真.
 - 增量/一致性快照 (无 flashback/SCN 语义) .
 
-## 命令表面 (待定, 倾向)
+## 命令表面 (`dmdump`, 对齐 pg_dump)
 
-非交互 (主力, 便于脚本/重定向) :
+连接 flag 与位置参数 **复用 `dmsql` 的解析** (共用 `config-manager.resolveConnection`) :
+`-h -p -U -W -w --schema --service`, 位置参数 `[schema] [username]`. 对象选择用 dmdump 自己的
+`-n <schema>`/`-N <schema>`(include/exclude, 可重复) , `-t <pattern>`/`-T <pattern>`(include/exclude,
+可重复, 通配, 同 `\d` pattern 规则; `-t` 支持 `owner.name`) -- 此处 `-t` 自由, 取回 pg_dump 的 `--table` 本义.
+内容控制 `--schema-only`/`--data-only`/`-c|--clean`(+`--if-exists`)/`--owner`/`--target-schema <name>`;
+输出 `-f <file>`/`-F plain`/`-v`. 完整清单见 `dmdump -?` 与末尾"分期".
 
 ```
-dmsql -C prod --dump                      # 导出当前 schema 全部表 (DDL+数据) 到 stdout
-dmsql -C prod --dump patrol_point         # 单表
-dmsql -C prod --dump 'patrol_*'           # 通配 (同 \d 的 pattern 规则)
-dmsql -C prod --dump --schema-only ...     # 仅 DDL
-dmsql -C prod --dump --data-only ...       # 仅数据
-dmsql -C prod --dump ... -o backup.sql     # 写文件 (复用 -o)
+dmdump --service prod                       # 导出当前/指定 schema 全部表 (DDL+数据) 到 stdout
+dmdump --service prod -t patrol_point       # 单表
+dmdump --service prod -t 'patrol_*'         # 通配
+dmdump --service prod -n APP                 # 指定 schema (位置参数 dmdump APP 等效)
+dmdump --service prod --schema-only         # 仅 DDL
+dmdump --service prod --data-only           # 仅数据
+dmdump --service prod --target-schema DEV   # 脚本头注入 SET SCHEMA "DEV"
+dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输出文件)
 ```
 
-- 回放: `dmsql -C dev -f backup.sql` (无需新命令) ; 建议脚本头 `\set ON_ERROR_STOP on`
+- 回放: `dmsql --service dev -f backup.sql` (无需新命令/无 `dmrestore`) ; 建议脚本头 `\set ON_ERROR_STOP on`
   (注意 **DM 的 DDL 自动提交**, `-1` 单事务对含 DDL 的回放无回滚意义, 见限制) .
-- `--dump` 与 `-c`/`-f`/REPL **互斥**: 给了 `--dump` 即只导出后退出 (同 `-l` 的处理) ; 0 匹配给出明确提示.
-- REPL 内可后补 `\dump <pattern> [file]` (复用同一实现) .
-- 命名/flag 最终定稿前再确认 (`--dump` vs 子命令; `--schema-only`/`--data-only` 对齐 pg_dump) .
+- 0 匹配给出明确提示并以非 0 退出.
+- REPL (`dmsql`) 内**不**提供 `\dump`: dump 是独立 bin 的职责, 保持 REPL 纯 psql 形态.
+- `--schema-only`/`--data-only`/`--clean` 对齐 pg_dump; owner 默认去除 (见下) .
 
-**回放可移植性 (关键决策)**:
-- **owner 限定**: `GET_DDL` 与本设计的 INSERT 默认带 `"OWNER"."TAB"`, 直接回放会重建到**原 schema**.
-  迁移到别的 schema 需 `--no-owner` (去掉 owner 限定, 输出无 schema 前缀 + 脚本头 `SET SCHEMA`) , 对齐
-  `pg_dump --no-owner`/search_path. **首版就要决定默认**: 倾向默认 `--no-owner` (更适合"迁移") , 保留
-  限定为可选.
+**回放可移植性 (关键决策, 已定稿)**:
+- **owner 限定**: `GET_DDL` 与本设计的 INSERT 原带 `"OWNER"."TAB"`, 直接回放会重建到**原 schema**.
+  **默认去掉 owner 限定** (输出无 schema 前缀, 利于"迁移") , 对齐 `pg_dump --no-owner`/search_path 精神;
+  需保留限定时用 `--owner`. 注: CLI 用正向 flag `--owner`, 不用 commander 的 `--no-owner` 取反式
+  (其默认固定为 true, 与本设计"默认去除"相反) .
+- **落到哪个 schema**: 默认**不**自动写 `SET SCHEMA` -- 由回放端决定 (`dmsql --schema X -f` 或 `--service`) ;
+  要把目标焊进脚本则用 `--target-schema <name>` 在脚本头注入 `SET SCHEMA "<name>"`. (pg_dump 无此 flag,
+  本设计自创; 与回放端 `dmsql --schema` 部分冗余, 二选一即可.)
 - **单文件 vs 目录束**: 纯 INSERT 时 `.sql` 自包含; 一旦走 **CSV 路 (`\copy ... from sidecar.csv`)**, `.sql`
   会引用外部 CSV → **不再是单文件** (像 pg_dump 的 directory 格式) . 需明确: 默认走 INSERT 保持单文件;
   CSV 路产出"一个目录" (含 `.sql` + 多个 `.csv`) , 文档/提示说清, 别让用户以为单文件可搬走.
@@ -87,9 +125,17 @@ dmsql -C prod --dump ... -o backup.sql     # 写文件 (复用 -o)
 > 与 `'123'` (NUMBER) 在 JS 层无法区分, 只有列元数据知道该输出 `'123'` 还是 `123`. 故
 > `toSqlLiteral(val, colDbTypeName)` **必须吃列类型**.
 >
+> **⚠ 实现修正 (v1 实测, 与上文假设冲突)**: dmdb 的 `result.metaData` **默认只有 `name`,
+> 没有 `dbTypeName`** -- 直接按上文做会让所有列退化成字符串 (数值被错误加引号) . 必须在 `execute`
+> 选项里传 **`extendedMetaData: true`** (node-oracledb 风格扩展) 才会带回
+> `dbTypeName`/`precision`/`scale`/`nullable`. 已给 `runStatement` 加可选第 6 参 `extendedMetaData`
+> (默认 false, 不影响 dmsql 显示路径) , dmdump 取数时置 true. DM 返回的 `dbTypeName` 形如
+> `bigint`/`integer`/`text` (小写) 与 `FLOAT`/`VARCHAR` (大写) 混用, 故类型判定一律先 `toUpperCase`.
+>
 > **标识符大小写**: 本库实测对象名是带引号小写存储的 (如 `"patrol_point"`/`"id"`) . owner/表名/列名
-> 一律从数据字典取**精确大小写**并用双引号包 (`GET_DDL` 输出已如此; INSERT 的表名/列名同样从
-> `ALL_TAB_COLUMNS` 取精确名) . pattern 解析可大小写不敏感 (DM `LIKE` 实测不敏感) , 但产出的标识符要精确.
+> 一律取**精确大小写**并用双引号包: `GET_DDL` 输出已如此; INSERT 的 owner/表名从 `ALL_TABLES` 取,
+> 列名直接取自 `SELECT *` 的扩展元数据 (`extendedMetaData`, 见上 ⚠; **未走 `ALL_TAB_COLUMNS`**, 省一次
+> 查询且列序天然对齐) . pattern 解析可大小写不敏感 (DM `LIKE` 实测不敏感) , 但产出的标识符要精确.
 
 按列值类型 (`dbTypeName`) 转义 (与 `render/value.ts` 同源的类型认知, 但目标是 **SQL 字面量**而非显示) :
 
@@ -117,11 +163,17 @@ dmsql -C prod --dump ... -o backup.sql     # 写文件 (复用 -o)
   依赖序; 不追求一次成功.
 - **DDL 自动提交**: DM 的 DDL 即时提交, 回放含 DDL 时 `-1` 无法整体回滚; 失败需手动清理/重来.
   数据-only 回放 (`--data-only` 进已存在的表) 才能配 `-1` 原子.
+- **identity / 自增列 (v1 未处理, TODO)**: `INSERT` 显式列出**所有**列 (含自增列) . 回放到带 identity
+  的表可能报错或需 `OVERRIDING SYSTEM VALUE`. v1 不识别自增列; 后续应跳过该列或加 OVERRIDING 子句.
+- **owner 文本剥离的误伤 (极低概率)**: `--owner` 默认关闭时用全局字符串替换去掉 DDL 里的 `"OWNER".`
+  前缀; 若 DDL 的某默认值/注释字面量恰好含 `"OWNER".` 字样会被错删. 概率极低, 已知; 待 `EMIT_SCHEMA`
+  在 DM 可用后改回参数控制即可根治.
 - **保真**: 权限/分区/统计/同义词等不导出; 需要全保真请用方案 A (`dexp`) .
 
 ## 分期
 
-- **v1**: `--dump [pattern]` + `--schema-only`/`--data-only` + `--no-owner` (默认去 owner 限定, 利于迁移; 可关) ; 表 DDL (`GET_DDL('TABLE')`, 去存储) + 逐行 INSERT (列名/类型从 `ALL_TAB_COLUMNS` 精确取) ; 单表/通配多表; `-o` 落盘单文件. 字面量转义抽成**纯函数** `toSqlLiteral(val, colDbTypeName)` 便于单测.
+- **v1 ✅ 已实现**: 独立 bin `dmdump` (package.json 多 bin + esbuild 第二 entry; `npm i -g` 按 bin key 自动建软链, install.sh 仅补文案) ; 对象选择 `-n`/`-N`/`-t`/`-T` (均可重复, 通配, `-t` 支持 `owner.name`) ; 内容 `--schema-only`/`--data-only`/`--clean`(+`--if-exists`)/`--owner`(默认去 owner 限定, 利于迁移) /`--target-schema`(脚本头 `SET SCHEMA`) ; 输出 `-f`/`-F plain`/`-v`; 连接 flag 复用 dmsql. 表 DDL (`GET_DDL('TABLE')`, 去存储) + 逐行 INSERT (列名/类型经 `extendedMetaData` 从查询元数据精确取) ; 单表/通配多表; `-f` 落盘单文件. 字面量转义抽成**纯函数** `toSqlLiteral(val, colDbTypeName)` (单测 16 例) . 真库 round-trip 校验通过 (行数 + 逐值 diff 一致, **手测, 需活库**; 自动化 round-trip 待补) .
+  - **落地修正记录** (与原设计冲突处, 后续接手务必知晓): ① `dbTypeName` 需 `extendedMetaData:true` 才有 (见上文 ⚠) ; ② 列类型直接从 `SELECT *` 的扩展元数据取, **未走 `ALL_TAB_COLUMNS`** (省一次查询, 列序天然对齐) ; ③ 本机 DM 上 `SET_TRANSFORM_PARAM` 仅 `STORAGE` 生效, `SEGMENT_ATTRIBUTES`/`SQLTERMINATOR`/`PRETTY`/`EMIT_SCHEMA` 均报不支持 (逐条 try/catch 跳过) , 故"去 owner"(默认; `--owner` 关闭) 靠**文本剥离 `"OWNER".` 前缀**实现 (非 `EMIT_SCHEMA`) ; ④ 脚本头 `\set ON_ERROR_STOP on` **必须在最前**: runner 遇元命令会 flush SQL 缓冲, 纯注释块被当空语句发给 DM 会解析报错; 同理**不写尾部独立注释**.
 - **v2**: 整 schema (对象顺序 + FK 延后 + 索引/序列) ; 大表 CSV 路.
 - **v3**: 视图/过程/函数/触发器 DDL.
 - **可选 A**: `--dump --native` → 检测并 spawn `dexp` (装了工具时) , 纯参数转发; 未装则报清晰错误.
@@ -134,9 +186,14 @@ dmsql -C prod --dump ... -o backup.sql     # 写文件 (复用 -o)
 
 ## 待验证 (实现前)
 
+已验证 (v1):
+- ✅ `SET_TRANSFORM_PARAM`: 本机 DM 仅 `STORAGE` 生效; `SEGMENT_ATTRIBUTES`/`SQLTERMINATOR`/`PRETTY`/`EMIT_SCHEMA` 报不支持 → 逐条 try/catch 跳过.
+- ✅ `GET_DDL('TABLE')` 仍带 `"OWNER".` 前缀 (EMIT_SCHEMA 不支持) → "去 owner"(默认; `--owner` 关闭) 用文本剥离实现; 表 DDL CLOB 带 CRLF, 已归一为 LF.
+- ✅ 列类型: 必须 `extendedMetaData:true` (见上文 ⚠) ; FLOAT 特殊值 NaN/Inf 在 SQL 无裸字面量 → 退化 NULL.
+- ✅ round-trip: dump → 别 schema `-f` 回放, 行数 + 逐值 diff 一致 (bigint/FLOAT/中文/`[]` 文本均无损) .
+
+仍待验证 (v2+):
 - `GET_DDL` 对 用户 VIEW / PROCEDURE / FUNCTION / TRIGGER / INDEX / SEQUENCE / REF_CONSTRAINT 的可用性与输出.
-- `SET_TRANSFORM_PARAM` 在 DM 上支持的参数名 (STORAGE/SEGMENT_ATTRIBUTES/CONSTRAINTS/REF_CONSTRAINTS/PRETTY/SQLTERMINATOR) .
-- FLOAT 特殊值, BIT/布尔, 自定义类型的字面量写法.
-- `GET_DDL` 能否直接去 owner (生成不带 schema 前缀的 DDL) , 否则需文本剥离 `"OWNER".` 前缀.
-- TIMESTAMP(N) / WITH TIME ZONE 的精确取回 (Date 丢精度) 与 `TO_TIMESTAMP[_TZ]` 写法.
+- BIT/布尔, 自定义类型的字面量写法.
+- TIMESTAMP(N) / WITH TIME ZONE 的精确取回 (Date 丢分秒/时区, v1 已记 TODO; 高保真需对该列单独 `fetchAsString` 取原串) .
 - CSV 路的"目录束"布局与 `\copy` 在回放脚本里的相对路径处理.

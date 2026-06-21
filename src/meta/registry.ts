@@ -139,7 +139,7 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
 
 function interactiveOnlyMessage(cmd: string): string {
   const hints: Record<string, string> = {
-    cservice: 'use -C <name>',
+    cservice: 'use --service <name>',
     i: 'use -f <file>',
     o: 'use -o <file>',
     pset: 'use -P key=value',

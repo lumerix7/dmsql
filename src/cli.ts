@@ -79,7 +79,7 @@ program
       .helpGroup('Connection options')
   )
   .addOption(
-    new Option('-C, --service <name>', 'use a named service from config').helpGroup('Connection options')
+    new Option('--service <name>', 'use a named service from config').helpGroup('Connection options')
   )
   // General options
   .addOption(
@@ -206,10 +206,10 @@ Environment:
   DMPASSFILE          password file path (default ~/.dmpass)
   DMSQLRC             REPL startup script path (default ~/.dmsqlrc)
   EDITOR / VISUAL     editor launched by \\e
-  Resolution order: CLI flag > explicit -C service > DM* env > built-in default.
+  Resolution order: CLI flag > explicit --service > DM* env > built-in default.
 
 Files:
-  ~/.config/dmsql/config.{yaml,yml,json}    named services for -C (respects $XDG_CONFIG_HOME)
+  ~/.config/dmsql/config.{yaml,yml,json}    named services for --service (respects $XDG_CONFIG_HOME)
   ~/.dmpass                                 host:port:user:password lines (must be chmod 600)
   ~/.dmsqlrc                                run before the REPL prompt
   ~/.dmsql_history                          REPL command history (HISTSIZE lines, default 500)

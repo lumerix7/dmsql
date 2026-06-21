@@ -1,7 +1,7 @@
 # 配置文件 (config file)
 
 对齐 psql 的全局 `pg_service.conf`: **只读全局配置, 不做项目级向上查找**.
-按项目覆盖请用 `-C` service / REPL `\cservice` / `DM*` 环境变量 / direnv. 不带 `-C` 或 `\cservice` 时不会隐式读取 `services`.
+按项目覆盖请用 `--service` service / REPL `\cservice` / `DM*` 环境变量 / direnv. 不带 `--service` 或 `\cservice` 时不会隐式读取 `services`.
 
 
 ## 路径
@@ -24,7 +24,7 @@
 
 | 字段             | 类型                      | 说明 |
 |------------------|---------------------------|------|
-| `services`       | `Record<string, Service>` | 命名 service 字典, CLI 用 `-C <name>`, REPL 用 `\cservice <name>` 选择 |
+| `services`       | `Record<string, Service>` | 命名 service 字典, CLI 用 `--service <name>`, REPL 用 `\cservice <name>` 选择 |
 | `history`        | `History`                 | REPL 历史设置 (见下, 可选) |
 
 `Service` 字段 (全部可选, 命名对齐 libpq/psql) :
@@ -49,10 +49,10 @@
 
 ## 解析规则
 
-每个字段独立解析, 优先级: `CLI flag > service(-C/\cservice) > DM* 环境变量 > 内置默认`.
+每个字段独立解析, 优先级: `CLI flag > service(--service/\cservice) > DM* 环境变量 > 内置默认`.
 
-- 不提供 `-C` / `\cservice`: 不读取 `services`, 字段回退到环境变量与默认值.
-- `-C <name>` / `\cservice <name>` 指定的 service 不存在: **报错** `service "<name>" not found`.
+- 不提供 `--service` / `\cservice`: 不读取 `services`, 字段回退到环境变量与默认值.
+- `--service <name>` / `\cservice <name>` 指定的 service 不存在: **报错** `service "<name>" not found`.
 - `\dservice [name]` 可查看全部或指定 service 的解析结果, 不连接数据库, 不显示密码.
 
 `history.size` 优先级 (高 → 低) : REPL `\set HISTSIZE` > `-v HISTSIZE=` > 配置文件 `history.size` > 内置默认 `500`.
