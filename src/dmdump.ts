@@ -108,22 +108,37 @@ program
       .default(false)
       .helpGroup('Output content')
   )
+  // 内容布尔 flag 不设 .default(): 不传即 undefined, 便于 "CLI > config dump: > 内置默认" 三态合并.
+  // 各配可在 config.yaml 的 dump: (全局) 或 service.dump: 设默认; --no-* 用于本次覆盖关掉.
   .addOption(
-    new Option('-c, --clean', 'emit DROP/TRUNCATE before recreating/loading')
-      .default(false)
-      .helpGroup('Output content')
+    new Option('-c, --clean', 'emit DROP/TRUNCATE before recreating/loading').helpGroup(
+      'Output content'
+    )
+  )
+  .addOption(new Option('--no-clean', 'do not DROP (override config dump.clean)').helpGroup('Output content'))
+  .addOption(new Option('--if-exists', 'use IF EXISTS with --clean DROP').helpGroup('Output content'))
+  .addOption(
+    new Option('--no-if-exists', 'override config dump.ifExists').helpGroup('Output content')
   )
   .addOption(
-    new Option('--if-exists', 'use IF EXISTS with --clean DROP')
-      .default(false)
-      .helpGroup('Output content')
+    new Option(
+      '--if-not-exists',
+      'CREATE TABLE/SEQUENCE IF NOT EXISTS (idempotent create; ignored with --clean)'
+    ).helpGroup('Output content')
   )
-  // owner 限定默认关闭 (利于迁移) ; --owner 开启保留 "OWNER"."TABLE".
-  // 注: 不用 commander 的 --no-owner 取反式 (其 default 固定为 true, 与本设计默认相反) .
   .addOption(
-    new Option('--owner', 'keep owner-qualified names "OWNER"."TABLE" (default: dropped)')
-      .default(false)
-      .helpGroup('Output content')
+    new Option('--no-if-not-exists', 'override config dump.ifNotExists').helpGroup('Output content')
+  )
+  // owner 限定默认关闭 (利于迁移) ; --owner 保留 "OWNER"."TABLE", --no-owner 覆盖 config 关掉.
+  .addOption(
+    new Option('--owner', 'keep owner-qualified names "OWNER"."TABLE" (default: dropped)').helpGroup(
+      'Output content'
+    )
+  )
+  .addOption(
+    new Option('--no-owner', 'drop owner-qualified names (override config dump.owner)').helpGroup(
+      'Output content'
+    )
   )
   .addOption(
     new Option('--target-schema <name>', 'emit SET SCHEMA "<name>" at script head').helpGroup(
@@ -183,15 +198,6 @@ Environment:
     if (opts.dataOnly && opts.schemaOnly) {
       fail('--data-only and --schema-only are mutually exclusive');
     }
-    // --owner 保留 "OWNER"."TAB" 前缀, 而 SET SCHEMA 只对无前缀语句生效 -- 二者同给自相矛盾, 告警.
-    if (opts.owner && opts.targetSchema) {
-      process.stderr.write(
-        chalk.yellow(
-          'dmdump: warning: --target-schema has no effect with --owner; owner-qualified ' +
-            'statements ignore the SET SCHEMA header. Drop --owner to relocate the schema.\n'
-        )
-      );
-    }
 
     const schema = opts.schema ?? schemaArg;
 
@@ -228,6 +234,32 @@ Environment:
     // 用 || 而非 ??: 配置里 schema 可能是空串 '' (非 undefined) , 需回退到 user.
     const defaultSchema = params.schema || params.user;
 
+    // dump 默认参数三态合并: CLI 显式 (?? 因不传为 undefined) > config dump: (全局+service) > 内置默认.
+    // 布尔用 Boolean() 真转换 (非 as 断言): config 来自 YAML 类型不可信, 同时 false 经 ?? 保留 → --no-* 仍生效.
+    const cfg = config.dumpDefaults(opts.service as string | undefined);
+    const clean = Boolean(opts.clean ?? cfg.clean);
+    const ifExists = Boolean(opts.ifExists ?? cfg.ifExists);
+    let ifNotExists = Boolean(opts.ifNotExists ?? cfg.ifNotExists);
+    const owner = Boolean(opts.owner ?? cfg.owner);
+    const targetSchema = (opts.targetSchema ?? cfg.targetSchema) as string | undefined;
+
+    // clean 与 if-not-exists 互斥: clean 已 DROP+CREATE, IF NOT EXISTS 无意义且语义冲突.
+    if (clean && ifNotExists) {
+      process.stderr.write(
+        chalk.yellow('dmdump: warning: --if-not-exists ignored with --clean (clean drops then creates).\n')
+      );
+      ifNotExists = false;
+    }
+    // --owner 保留 "OWNER"."TAB" 前缀, 而 SET SCHEMA 只对无前缀语句生效 -- 二者同给自相矛盾, 告警.
+    if (owner && targetSchema) {
+      process.stderr.write(
+        chalk.yellow(
+          'dmdump: warning: target-schema has no effect with owner-qualified names; ' +
+            'drop owner (--no-owner) to relocate the schema.\n'
+        )
+      );
+    }
+
     const dumpOpts: DumpOptions = {
       schemas: opts.includeSchema as string[],
       excludeSchemas: opts.excludeSchema as string[],
@@ -235,11 +267,12 @@ Environment:
       excludeTables: opts.excludeTable as string[],
       schemaOnly: Boolean(opts.schemaOnly),
       dataOnly: Boolean(opts.dataOnly),
-      clean: Boolean(opts.clean),
-      ifExists: Boolean(opts.ifExists),
-      // 默认 noOwner=true (利于迁移) ; --owner 显式保留 owner 限定
-      noOwner: !opts.owner,
-      targetSchema: opts.targetSchema,
+      clean,
+      ifExists,
+      ifNotExists,
+      // 默认 noOwner=true (利于迁移) ; owner=true 保留 owner 限定
+      noOwner: !owner,
+      targetSchema,
       defaultSchema,
       verbose: Boolean(opts.verbose),
       version: VERSION,

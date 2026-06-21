@@ -104,6 +104,7 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
       dataOnly: false,
       clean: false,
       ifExists: false,
+      ifNotExists: false,
       noOwner: true,
       targetSchema: DST, // 脚本头注入 SET SCHEMA "DST" → 回放落到目标 schema
       defaultSchema: SRC,

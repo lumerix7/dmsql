@@ -19,12 +19,28 @@ import { readFileSync } from 'fs';
 import { parse as parseYaml } from 'yaml';
 import type { ConnectionParams } from '../core/types';
 
+/** dmdump 默认参数 (可配; 全局 dump: 与 service.dump: 两级, 后者覆盖前者) */
+export interface DumpDefaults {
+  /** 保留 owner 限定 ("OWNER"."TAB") ; 默认 false=去 owner */
+  owner?: boolean;
+  /** 回放前 DROP/TRUNCATE */
+  clean?: boolean;
+  /** 配合 clean 用 IF EXISTS */
+  ifExists?: boolean;
+  /** CREATE TABLE/SEQUENCE 注入 IF NOT EXISTS (幂等建; 与 clean 互斥) */
+  ifNotExists?: boolean;
+  /** 脚本头注入 SET SCHEMA "<name>" */
+  targetSchema?: string;
+}
+
 interface Service {
   host?: string;
   port?: number;
   user?: string;
   password?: string;
   schema?: string;
+  /** per-service dump 默认 (覆盖全局 dump:) */
+  dump?: DumpDefaults;
 }
 
 interface HistoryConfig {
@@ -34,6 +50,8 @@ interface HistoryConfig {
 interface FileConfig {
   services?: Record<string, Service>;
   history?: HistoryConfig;
+  /** 全局 dump 默认 */
+  dump?: DumpDefaults;
 }
 
 /** 来自 CLI 全局 flag 的连接相关字段 */
@@ -78,6 +96,16 @@ export class ConfigManager {
   /** 配置文件中定义的 service 名列表 */
   serviceNames(): string[] {
     return Object.keys(this.fileConfig.services ?? {});
+  }
+
+  /**
+   * dmdump 默认参数: 合并 全局 dump: 与 service.dump: (per-service 逐键覆盖全局) .
+   * 仅含已配置的键; 未配置的键留 undefined, 由调用方按 CLI/内置默认决定.
+   */
+  dumpDefaults(service?: string): DumpDefaults {
+    const global = this.fileConfig.dump ?? {};
+    const svc = (service && this.fileConfig.services?.[service]?.dump) || {};
+    return { ...global, ...svc };
   }
 
   /**

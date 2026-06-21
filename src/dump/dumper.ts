@@ -31,6 +31,8 @@ export interface DumpOptions {
   clean: boolean;
   /** --if-exists: 配合 --clean 用 IF EXISTS */
   ifExists: boolean;
+  /** --if-not-exists: CREATE TABLE/SEQUENCE 注入 IF NOT EXISTS (幂等建; 与 clean 互斥, 由调用方保证) */
+  ifNotExists: boolean;
   /** 去 owner 限定 (默认 true, 利于迁移; CLI `--owner` 关闭) */
   noOwner: boolean;
   /** --target-schema: 脚本头 SET SCHEMA "<name>" */
@@ -328,6 +330,10 @@ async function dumpTableDdl(
   if (opts.noOwner) {
     ddl = ddl.split(`"${t.owner}".`).join('');
   }
+  // --if-not-exists: 注入幂等建 (DM 支持 CREATE TABLE IF NOT EXISTS)
+  if (opts.ifNotExists) {
+    ddl = ddl.replace(/^CREATE TABLE /, 'CREATE TABLE IF NOT EXISTS ');
+  }
 
   out.write(ddl);
   if (!ddl.endsWith(';')) out.write(';');
@@ -462,6 +468,7 @@ async function dumpSequenceDdl(
   ddl = ddl.replace(/\r\n/g, '\n').trim();
   if (!ddl) return;
   if (opts.noOwner) ddl = ddl.split(`"${s.owner}".`).join('');
+  if (opts.ifNotExists) ddl = ddl.replace(/^CREATE SEQUENCE /, 'CREATE SEQUENCE IF NOT EXISTS ');
   out.write(ddl);
   if (!ddl.endsWith(';')) out.write(';');
   out.write('\n\n');

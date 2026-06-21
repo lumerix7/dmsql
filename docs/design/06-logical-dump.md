@@ -194,10 +194,14 @@ pg_dump 默认 = **原样备份回原库** (带 owner / COPY / 后置约束).
 | 标识符 | 全小写无引号 | 双引号保留字典精确大小写 |
 | 尾 | `-- ... dump complete` | 无尾注 (DM 把末尾纯注释当空语句会解析报错) |
 
-**配置 backlog (待"dump 默认参数可配置"落地后再调)**: 当前 dump 内容 flag **每次指定** (同 pg_dump 无 dump 配置文件);
-连接已可配 (service). 将来若加项目级默认 (可选 `dump:` 块 / per-service 覆盖),候选可配项:
-默认 `clean`, 默认 `target-schema`, 默认保留/去 owner, 数据格式 (INSERT vs COPY/CSV 路, 见 v2c),
-是否后置约束 (贴近 pg_dump 风格). **默认值本身先不动**, 此表为将来调整的对比基线.
+**配置 (✅ 已落地, 2026-06-25)**: dump 默认参数支持配置 — config.yaml 顶层 `dump:` (全局) +
+`services.<name>.dump:` (per-service 覆盖), 可配 `owner`/`clean`/`ifExists`/`ifNotExists`/`targetSchema`;
+优先级 **CLI flag > service.dump > 全局 dump > 内置默认** (布尔不传为 undefined, `?? cfg ?? 默认` 三态合并;
+`--no-clean`/`--no-owner`/`--no-if-exists`/`--no-if-not-exists` 覆盖关掉). 对象选择 (`-n`/`-t`) 与
+schema-only/data-only 仍每次指定 (对齐 pg_dump). `ifNotExists`: DM 支持 `CREATE TABLE/SEQUENCE IF NOT EXISTS`
+(实测; `CREATE OR REPLACE TABLE` 不支持), 文本注入实现, 与 `clean` 互斥 (同给则 clean 胜 + 告警).
+**默认值本身未动** (仍迁移友好: 去 owner / INSERT / 内联约束). 数据格式 (INSERT vs COPY/CSV, v2c)、
+后置约束 (贴近 pg_dump 风格) 仍为将来候选, 上表为调整基线.
 
 ## 分期
 

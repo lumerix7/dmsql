@@ -17,6 +17,19 @@ services:
   #   port: 5236
   #   user: APP
   #   schema: APP
+  #   dump:                  # per-service dmdump 默认 (覆盖下方全局 dump:)
+  #     targetSchema: DEV    # 该 service 导出默认注入 SET SCHEMA "DEV"
+  #     clean: true
+
+# dmdump 默认参数 (全局; 优先级 CLI flag > service.dump > 此处 > 内置默认).
+# 对象选择 (-n/-t 等) 与 schema-only/data-only 仍每次命令行指定 (对齐 pg_dump, 不入配置).
+# CLI 用 --no-clean / --no-owner / --no-if-exists / --no-if-not-exists 临时覆盖关掉.
+# dump:
+#   owner: false           # true=保留 "OWNER"."TAB" 限定; 默认 false=去 owner (利于迁移)
+#   clean: true            # 回放前 DROP/TRUNCATE (反序, 子表先)
+#   ifExists: true         # 配合 clean 用 IF EXISTS
+#   ifNotExists: false     # CREATE TABLE/SEQUENCE IF NOT EXISTS (幂等建; 与 clean 互斥)
+#   targetSchema: ''       # 注入 SET SCHEMA "<name>"; 空=不注入
 
 # REPL 历史保留条数 (默认 500; 对齐 psql HISTSIZE, 亦可 \set HISTSIZE / -v HISTSIZE= 覆盖)
 history:
