@@ -191,6 +191,7 @@ dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输
 - ✅ `GET_DDL('TABLE')` 仍带 `"OWNER".` 前缀 (EMIT_SCHEMA 不支持) → "去 owner"(默认; `--owner` 关闭) 用文本剥离实现; 表 DDL CLOB 带 CRLF, 已归一为 LF.
 - ✅ 列类型: 必须 `extendedMetaData:true` (见上文 ⚠) ; FLOAT 特殊值 NaN/Inf 在 SQL 无裸字面量 → 退化 NULL.
 - ✅ round-trip: dump → 别 schema `-f` 回放, 行数 + 逐值 diff 一致 (bigint/FLOAT/中文/`[]` 文本均无损) .
+- ✅ `--clean`/`--if-exists`/`--target-schema`: 本机 127 实测 **DM 支持 `DROP TABLE IF EXISTS`** (对不存在的表 0 行、不报错, 非 Oracle 行为) ; `SET SCHEMA "X"` 头部注入生效, DROP+CREATE+INSERT 全落入目标 schema; `--clean` 二次回放幂等 (仍 6 行非 12) . (2026-06-23 round-trip: JK_MICROAPPS.patrol_point → 一次性 schema DMDUMP_TEST → 校验 + DROP 清理, 原表无扰动.)
 
 仍待验证 (v2+):
 - `GET_DDL` 对 用户 VIEW / PROCEDURE / FUNCTION / TRIGGER / INDEX / SEQUENCE / REF_CONSTRAINT 的可用性与输出.
