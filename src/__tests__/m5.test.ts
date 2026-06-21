@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { run, extractItems } from '../runner';
 import {
   VarStore,
@@ -193,6 +196,17 @@ describe('interpolate - lexer-aware 上下文跳过', () => {
     const v = new VarStore();
     v.set('x', 'X');
     expect(interpolate('select /* :x */ :x', v)).toBe('select /* :x */ X');
+  });
+
+  it('plain 模式: --/引号 不抑制替换 (\\echo 等纯文本参数)', () => {
+    const v = new VarStore();
+    v.set('x', 'X');
+    // 非 plain (SQL) : -- 后视为注释, :x 不替换
+    expect(interpolate('--- end :x ---', v)).toBe('--- end :x ---');
+    // plain: 全程替换, 不识别 -- / 引号 / 块注释
+    expect(interpolate('--- end :x ---', v, true)).toBe('--- end X ---');
+    expect(interpolate("'quoted :x'", v, true)).toBe("'quoted X'");
+    expect(interpolate('a /* :x */ :x', v, true)).toBe('a /* X */ X');
   });
 
   it("引号内的双单引号转义后仍能正确跳出串", () => {
@@ -468,6 +482,265 @@ describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', 
     // runStatement(conn, sql, binds, batch, autoCommit, ...) -- 第 5 个参数 (idx 4) 必须为 false
     for (const call of runStatementMock.mock.calls) {
       expect(call[4]).toBe(false);
+    }
+  });
+
+  it('\\gset: 单行查询结果写入变量, 后续 SQL 可引用', async () => {
+    runStatementMock
+      .mockResolvedValueOnce({
+        kind: 'query',
+        columns: [{ name: 'X' }, { name: 'Y' }],
+        rows: (async function* () {
+          yield { X: '42', Y: 'abc' };
+        })(),
+      })
+      .mockResolvedValueOnce({ kind: 'exec', rowsAffected: 0 });
+    const code = await run({
+      params: baseParams,
+      sources: ['select 42 as X, 1 as Y from dual\n\\gset\nselect :X, :Y from dual;'],
+      render: baseRender,
+      quiet: true,
+      verbose: false,
+      pager: false,
+      singleTransaction: false,
+    });
+    expect(code).toBe(0);
+    expect(runStatementMock).toHaveBeenCalledTimes(2);
+    expect(runStatementMock.mock.calls[1][1]).toBe('select 42, abc from dual');
+  });
+
+  it('\\gset prefix: 按前缀写变量', async () => {
+    runStatementMock
+      .mockResolvedValueOnce({
+        kind: 'query',
+        columns: [{ name: 'N' }],
+        rows: (async function* () {
+          yield { N: '7' };
+        })(),
+      })
+      .mockResolvedValueOnce({ kind: 'exec', rowsAffected: 0 });
+    await run({
+      params: baseParams,
+      sources: ['select 7 as N from dual\n\\gset p_\nselect :p_N from dual;'],
+      render: baseRender,
+      quiet: true,
+      verbose: false,
+      pager: false,
+      singleTransaction: false,
+    });
+    expect(runStatementMock.mock.calls[1][1]).toBe('select 7 from dual');
+  });
+
+  it('\\gdesc: 渲染查询列元数据, 不渲染查询数据', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      runStatementMock.mockResolvedValueOnce({
+        kind: 'query',
+        columns: [
+          { name: 'A', dbTypeName: 'NUMBER', precision: 10, scale: 0, nullable: false },
+          { name: 'B', dbTypeName: 'VARCHAR', precision: 20, nullable: true },
+        ],
+        rows: (async function* () {})(),
+      });
+      const code = await run({
+        params: baseParams,
+        sources: ['select 1 as A, cast(null as varchar(20)) as B from dual\n\\gdesc'],
+        render: baseRender,
+        quiet: true,
+        verbose: false,
+        pager: false,
+        singleTransaction: false,
+      });
+      const output = writeSpy.mock.calls.map((c) => String(c[0])).join('');
+      expect(code).toBe(0);
+      expect(runStatementMock.mock.calls[0][1]).toContain('WHERE 1 = 0');
+      expect(output).toContain('A');
+      expect(output).toContain('NUMBER(10,0)');
+      expect(output).toContain('B');
+      expect(output).toContain('VARCHAR(20)');
+    } finally {
+      writeSpy.mockRestore();
+    }
+  });
+
+  it('\\gdesc: 排空底层结果集 (关闭游标, 不泄漏)', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    let closed = false;
+    try {
+      runStatementMock.mockResolvedValueOnce({
+        kind: 'query',
+        columns: [{ name: 'A', dbTypeName: 'NUMBER', precision: 5, scale: 0 }],
+        // WHERE 1=0 不产数据; finally 模拟真实游标关闭, \gdesc 必须驱动迭代触发它
+        rows: (async function* () {
+          try {
+            // 无 yield
+          } finally {
+            closed = true;
+          }
+        })(),
+      });
+      const code = await run({
+        params: baseParams,
+        sources: ['select 1 as A from dual\n\\gdesc'],
+        render: baseRender,
+        quiet: true,
+        verbose: false,
+        pager: false,
+        singleTransaction: false,
+      });
+      expect(code).toBe(0);
+      expect(closed).toBe(true);
+    } finally {
+      writeSpy.mockRestore();
+    }
+  });
+
+  it('\\gset: 先执行 ; 结束的前置语句, 仅尾部缓冲喂给 \\gset (对齐 psql)', async () => {
+    runStatementMock
+      .mockResolvedValueOnce({ kind: 'exec', rowsAffected: 1 }) // insert
+      .mockResolvedValueOnce({
+        kind: 'query',
+        columns: [{ name: 'ID' }],
+        rows: (async function* () {
+          yield { ID: '5' };
+        })(),
+      }) // select max -> \gset
+      .mockResolvedValueOnce({ kind: 'exec', rowsAffected: 0 }); // select :ID
+    const code = await run({
+      params: baseParams,
+      sources: [
+        'insert into t values (1);\nselect max(id) as ID from t\n\\gset\nselect :ID from dual;',
+      ],
+      render: baseRender,
+      quiet: true,
+      verbose: false,
+      pager: false,
+      singleTransaction: false,
+    });
+    expect(code).toBe(0);
+    expect(runStatementMock).toHaveBeenCalledTimes(3);
+    expect(runStatementMock.mock.calls[0][1]).toBe('insert into t values (1)');
+    expect(runStatementMock.mock.calls[1][1]).toBe('select max(id) as ID from t');
+    expect(runStatementMock.mock.calls[2][1]).toBe('select 5 from dual');
+  });
+
+  it('\\gset: 缓冲为空 (前置语句均已以 ; 结束) 时报错', async () => {
+    runStatementMock.mockResolvedValueOnce({ kind: 'exec', rowsAffected: 1 }); // insert
+    const code = await run({
+      params: baseParams,
+      sources: ['insert into t values (1);\n\\gset'],
+      render: baseRender,
+      quiet: true,
+      verbose: false,
+      pager: false,
+      singleTransaction: false,
+    });
+    // insert 执行成功, \gset 因空缓冲报错 -> 退出码 1 (默认出错继续, 但退出码记 1)
+    expect(code).toBe(1);
+    expect(runStatementMock).toHaveBeenCalledTimes(1);
+    expect(runStatementMock.mock.calls[0][1]).toBe('insert into t values (1)');
+  });
+
+  it('\\ir: 相对当前脚本文件 include', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dmsql-ir-'));
+    const cwd = process.cwd();
+    try {
+      fs.mkdirSync(path.join(tmp, 'scripts', 'sub'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'work', 'sub'), { recursive: true });
+      const main = path.join(tmp, 'scripts', 'main.sql');
+      const child = path.join(tmp, 'scripts', 'sub', 'child.sql');
+      const shadow = path.join(tmp, 'work', 'sub', 'child.sql');
+      fs.writeFileSync(main, '\\ir sub/child.sql\n');
+      fs.writeFileSync(child, 'select 9 from dual;\n');
+      fs.writeFileSync(shadow, 'select 22 from dual;\n');
+      process.chdir(path.join(tmp, 'work'));
+      const code = await run({
+        params: baseParams,
+        sources: [{ text: fs.readFileSync(main, 'utf8'), file: main }],
+        render: baseRender,
+        quiet: true,
+        verbose: false,
+        pager: false,
+        singleTransaction: false,
+      });
+      expect(code).toBe(0);
+      expect(runStatementMock).toHaveBeenCalledTimes(1);
+      expect(runStatementMock.mock.calls[0][1]).toBe('select 9 from dual');
+    } finally {
+      process.chdir(cwd);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('\\i 自引用: 深度上限拦截, 不无限增长 (报错而非 OOM)', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dmsql-cyc-'));
+    try {
+      const self = path.join(tmp, 'self.sql');
+      fs.writeFileSync(self, '\\i self.sql\n');
+      const code = await run({
+        params: baseParams,
+        sources: [{ text: fs.readFileSync(self, 'utf8'), file: self }],
+        render: baseRender,
+        quiet: true,
+        verbose: false,
+        pager: false,
+        singleTransaction: false,
+      });
+      // 默认出错继续, 但退出码记 1; 关键是返回 (未挂死/未 OOM)
+      expect(code).toBe(1);
+      expect(runStatementMock).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('\\copy ... to stdout 写查询输出流', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      runStatementMock.mockResolvedValueOnce({
+        kind: 'query',
+        columns: [{ name: 'A' }, { name: 'B' }],
+        rows: (async function* () {
+          yield { A: '1', B: 'x,y' };
+        })(),
+      });
+      const code = await run({
+        params: baseParams,
+        sources: ['\\copy (select 1 as A, 2 as B from dual) to stdout csv header'],
+        render: baseRender,
+        quiet: true,
+        verbose: false,
+        pager: false,
+        singleTransaction: false,
+      });
+      const output = writeSpy.mock.calls.map((c) => String(c[0])).join('');
+      expect(code).toBe(0);
+      expect(output).toContain('A,B\n');
+      expect(output).toContain('1,"x,y"\n');
+    } finally {
+      writeSpy.mockRestore();
+    }
+  });
+
+  it('\\warn 输出到 stderr, 不建连', async () => {
+    const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const code = await run({
+        params: baseParams,
+        sources: ['\\set msg hello\n\\warn :msg'],
+        render: baseRender,
+        quiet: true,
+        verbose: false,
+        pager: false,
+        singleTransaction: false,
+      });
+      const err = errSpy.mock.calls.map((c) => String(c[0])).join('');
+      expect(code).toBe(0);
+      expect(err).toContain('hello\n');
+      expect(openMock).not.toHaveBeenCalled();
+      expect(runStatementMock).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
     }
   });
 });

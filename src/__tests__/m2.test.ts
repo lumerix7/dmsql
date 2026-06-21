@@ -3,6 +3,7 @@ import { Writable } from 'stream';
 import { runMeta, isMetaCommand } from '../meta/registry';
 import { parsePattern } from '../meta/catalog';
 import { isClientCommand, runClientCommand } from '../meta/client';
+import { VarStore } from '../core/vars';
 import { extractItems } from '../runner';
 import { renderAligned, renderExpanded } from '../render/table';
 import type { ColumnMeta, ConnectionParams, RenderOptions, Row } from '../core/types';
@@ -195,6 +196,21 @@ describe('客户端命令 \\! \\cd \\echo \\qecho', () => {
     await capture(async (out) => {
       expect(runClientCommand('\\dt', out)).toBe(false);
     });
+  });
+  it('\\qecho -n 抑制换行', async () => {
+    const qbuf = await capture(async (out) => {
+      expect(runClientCommand('\\qecho -n data', out)).toBe(true);
+    });
+    expect(qbuf).toBe('data');
+  });
+  it('-n 在插值前判定: :var 展开成 "-n ..." 不被误当 flag', async () => {
+    const vars = new VarStore();
+    vars.set('x', '-n keep');
+    const qbuf = await capture(async (out) => {
+      expect(runClientCommand('\\qecho :x', out, vars)).toBe(true);
+    });
+    // :x 先插值前不含 -n, 故 -n 仍应输出, 且保留换行
+    expect(qbuf).toBe('-n keep\n');
   });
 });
 

@@ -1,9 +1,9 @@
 /**
  * \copy -- 客户端导入/导出 (对齐 psql \copy)
  *
- *   \copy <table>      to   <file> [csv|tsv] [header]
- *   \copy (<query>)    to   <file> [csv|tsv] [header]
- *   \copy <table>      from <file> [csv|tsv] [header]
+ *   \copy <table>      to   <file|stdout> [csv|tsv] [header]
+ *   \copy (<query>)    to   <file|stdout> [csv|tsv] [header]
+ *   \copy <table>      from <file|stdin> [csv|tsv] [header]
  *
  * 与服务端 COPY 不同, 文件读写发生在客户端.
  */
@@ -24,6 +24,11 @@ export interface CopySpec {
   delimiter?: string;
   /** NULL 占位串: 导出时 NULL 写它, 导入时遇它转 NULL; 对齐 psql \copy null */
   nullStr?: string;
+}
+
+export interface CopyIO {
+  stdin?: NodeJS.ReadableStream;
+  stdout?: NodeJS.WritableStream;
 }
 
 export function isCopyCommand(input: string): boolean {
@@ -97,11 +102,28 @@ function copyDelim(spec: CopySpec): string {
 }
 
 /** 执行 \copy, 返回状态消息 */
-export async function runCopy(conn: Connection, spec: CopySpec, autoCommit = true): Promise<string> {
-  return spec.direction === 'to' ? copyTo(conn, spec) : copyFrom(conn, spec, autoCommit);
+export async function runCopy(
+  conn: Connection,
+  spec: CopySpec,
+  autoCommit = true,
+  io: CopyIO = {}
+): Promise<string> {
+  return spec.direction === 'to'
+    ? copyTo(conn, spec, io.stdout ?? process.stdout)
+    : copyFrom(conn, spec, autoCommit, io.stdin ?? process.stdin);
 }
 
-async function copyTo(conn: Connection, spec: CopySpec): Promise<string> {
+export function assertCopyAllowedInRepl(spec: CopySpec): void {
+  if (spec.direction === 'from' && spec.file.toLowerCase() === 'stdin') {
+    throw new Error('\\copy ... from stdin is only supported in non-interactive mode; use a file in REPL');
+  }
+}
+
+async function copyTo(
+  conn: Connection,
+  spec: CopySpec,
+  stdout: NodeJS.WritableStream
+): Promise<string> {
   const sql = spec.source.startsWith('(')
     ? spec.source.slice(1, -1)
     : `SELECT * FROM ${spec.source}`;
@@ -117,7 +139,8 @@ async function copyTo(conn: Connection, spec: CopySpec): Promise<string> {
       ? (s: string): string => s.split(delim).join(' ').replace(/[\r\n]/g, ' ')
       : (s: string): string => csvEscape(s, delim);
 
-  const out = fs.createWriteStream(spec.file);
+  const toStdout = spec.file.toLowerCase() === 'stdout';
+  const out = toStdout ? stdout : fs.createWriteStream(spec.file);
   if (spec.header) out.write(colNames.map(esc).join(delim) + '\n');
   let n = 0;
   for await (const row of result.rows) {
@@ -130,14 +153,21 @@ async function copyTo(conn: Connection, spec: CopySpec): Promise<string> {
     out.write(line + '\n');
     n++;
   }
-  await new Promise<void>((resolve) => out.end(resolve));
+  if (!toStdout) await new Promise<void>((resolve) => (out as fs.WriteStream).end(resolve));
   return `COPY ${n}`;
 }
 
-async function copyFrom(conn: Connection, spec: CopySpec, autoCommit: boolean): Promise<string> {
+async function copyFrom(
+  conn: Connection,
+  spec: CopySpec,
+  autoCommit: boolean,
+  stdin: NodeJS.ReadableStream
+): Promise<string> {
   if (spec.source.startsWith('(')) throw new Error('\\copy ... from requires a table, not a query');
   const delim = copyDelim(spec);
-  const text = fs.readFileSync(spec.file, 'utf8');
+  const text = spec.file.toLowerCase() === 'stdin'
+    ? await readStream(stdin)
+    : fs.readFileSync(spec.file, 'utf8');
   const rows = spec.format === 'tsv' ? parseTsv(text, delim) : parseCsv(text, delim);
 
   let columns: string[] | undefined;
@@ -159,6 +189,14 @@ async function copyFrom(conn: Connection, spec: CopySpec, autoCommit: boolean): 
     n++;
   }
   return `COPY ${n}`;
+}
+
+async function readStream(stream: NodeJS.ReadableStream): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /** 匹配最外层括号, 返回 ) 的下标; -1 表示不匹配 */

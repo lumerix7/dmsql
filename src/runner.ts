@@ -5,10 +5,11 @@
  */
 
 import fs from 'fs';
+import path from 'path';
 import chalk from 'chalk';
 import { Connection } from './core/connection';
 import { runStatement } from './core/query-engine';
-import { splitStatements } from './core/sql-splitter';
+import { splitStatements, splitWithRemainder } from './core/sql-splitter';
 import { CliError } from './core/error-mapper';
 import { renderResult } from './render';
 import { createPager } from './render/pager';
@@ -16,6 +17,7 @@ import { isMetaCommand, runMeta } from './meta/registry';
 import { renderDescribe } from './meta/describe';
 import { isCopyCommand, parseCopy, runCopy } from './meta/copy';
 import { isClientCommand, runClientCommand } from './meta/client';
+import { describeQuery, isQueryToolCommand, parseQueryTool, runGset } from './meta/query-tools';
 import { CondStack, isConditional } from './core/cond';
 import type { ServiceCatalog } from './config/service-display';
 import {
@@ -31,7 +33,7 @@ import type { ConnectionParams, RenderOptions } from './core/types';
 export interface RunOptions {
   params: ConnectionParams;
   /** 待执行的 SQL 文本块 (每块可含多条语句)  */
-  sources: string[];
+  sources: SourceInput[];
   render: RenderOptions;
   outFile?: string;
   quiet: boolean;
@@ -46,27 +48,52 @@ export interface RunOptions {
   config?: ServiceCatalog;
 }
 
-type Item = { kind: 'sql' | 'meta'; text: string };
+export type SourceInput = string | { text: string; file?: string };
+
+/** \i/\ir 嵌套包含的深度上限: 防止自引用/环导致 items 无限增长 (OOM) */
+export const MAX_INCLUDE_DEPTH = 64;
+
+type Item =
+  | { kind: 'sql' | 'meta'; text: string; sourceFile?: string; depth?: number }
+  | { kind: 'meta-sql'; text: string; sql: string; sqlCount: number; sourceFile?: string; depth?: number };
 
 /** 把来源拆成有序的 SQL / 元命令条目 (元命令以行为单位)  */
-export function extractItems(sources: string[]): Item[] {
+export function extractItems(sources: SourceInput[]): Item[] {
   const items: Item[] = [];
   let sqlBuf = '';
-  const flush = () => {
-    for (const sql of splitStatements(sqlBuf)) items.push({ kind: 'sql', text: sql });
+  const flush = (sourceFile?: string) => {
+    for (const sql of splitStatements(sqlBuf)) items.push({ kind: 'sql', text: sql, sourceFile });
     sqlBuf = '';
   };
   for (const src of sources) {
-    for (const line of src.split('\n')) {
+    const text = typeof src === 'string' ? src : src.text;
+    const sourceFile = typeof src === 'string' ? undefined : src.file;
+    for (const line of text.split('\n')) {
       if (isMetaCommand(line)) {
-        flush();
-        items.push({ kind: 'meta', text: line.trim() });
+        const meta = line.trim();
+        if (isQueryToolCommand(meta)) {
+          // 对齐 psql: 已用 ; 结束的语句照常执行; 仅尾部未结束的缓冲喂给 \gset/\gdesc.
+          const { statements, remainder } = splitWithRemainder(sqlBuf);
+          sqlBuf = '';
+          for (const sql of statements) items.push({ kind: 'sql', text: sql, sourceFile });
+          const target = remainder.trim();
+          items.push({
+            kind: 'meta-sql',
+            text: meta,
+            sql: target,
+            sqlCount: target ? 1 : 0,
+            sourceFile,
+          });
+        } else {
+          flush(sourceFile);
+          items.push({ kind: 'meta', text: meta, sourceFile });
+        }
       } else {
         sqlBuf += line + '\n';
       }
     }
     // 每个来源 (每个 -c / 每个 -f 文件) 是独立的语句边界, 避免相邻 -c 被拼接
-    flush();
+    flush(sourceFile);
   }
   return items;
 }
@@ -99,7 +126,8 @@ export async function run(opts: RunOptions): Promise<number> {
   let exitCode = 0;
   try {
     const items = extractItems(opts.sources);
-    for (const item of items) {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
       try {
         // \if/\elif/\else/\endif: 任何分支状态下都要处理 (跟踪嵌套) ; 其余在非活动分支跳过
         if (item.kind === 'meta' && isConditional(item.text)) {
@@ -112,8 +140,25 @@ export async function run(opts: RunOptions): Promise<number> {
           // \copy 需要执行上下文 (连接 + 文件 IO) , 单独处理
           if (isCopyCommand(text)) {
             await ensureOpen();
-            const msg = await runCopy(conn, parseCopy(text), autoCommit);
+            const msg = await runCopy(conn, parseCopy(text), autoCommit, {
+              stdin: process.stdin,
+              stdout: out,
+            });
             if (!opts.quiet) process.stderr.write(chalk.gray(msg + '\n'));
+            continue;
+          }
+          const include = parseIncludeCommand(text);
+          if (include) {
+            const depth = (item.depth ?? 0) + 1;
+            if (depth > MAX_INCLUDE_DEPTH) {
+              throw new Error(
+                `\\${include.relative ? 'ir' : 'i'}: include nesting too deep (> ${MAX_INCLUDE_DEPTH}), possible cycle: ${include.file}`
+              );
+            }
+            const file = resolveIncludeFile(include.file, item.sourceFile, include.relative);
+            const nested = fs.readFileSync(file, 'utf8');
+            const childItems = extractItems([{ text: nested, file }]).map((it) => ({ ...it, depth }));
+            items.splice(i + 1, 0, ...childItems);
             continue;
           }
           // \set / \unset: 本地变量, 不送 DB, 绝不建连 (状态走 stderr, 不污染 -o/管道)
@@ -157,6 +202,23 @@ export async function run(opts: RunOptions): Promise<number> {
           const result = await runStatement(conn, r.sql, [], undefined, autoCommit);
           if (r.type === 'source') await writeSource(result, out);
           else if (result.kind === 'query') await renderResult(result, opts.render, out);
+          continue;
+        }
+        if (item.kind === 'meta-sql') {
+          if (item.sqlCount !== 1 || !item.sql.trim()) {
+            throw new Error(`${item.text}: requires exactly one query in the query buffer`);
+          }
+          const tool = parseQueryTool(item.text);
+          const sql = interpolate(item.sql, vars);
+          if (echoesQueries(vars.get('ECHO'))) process.stderr.write(chalk.gray(sql + '\n'));
+          await ensureOpen();
+          if (tool.cmd === 'gset') {
+            const msg = await runGset(conn, sql, vars, tool.arg ?? '', autoCommit);
+            if (!opts.quiet) process.stderr.write(chalk.gray(msg + '\n'));
+          } else {
+            const result = await describeQuery(conn, sql, autoCommit);
+            await renderResult(result, opts.render, out);
+          }
           continue;
         }
         // 用户 SQL: 插值 (切分之后, 变量值里的 ; 不改写语句边界) + ECHO 回显
@@ -204,6 +266,31 @@ export async function run(opts: RunOptions): Promise<number> {
   }
 
   return exitCode;
+}
+
+function parseIncludeCommand(text: string): { file: string; relative: boolean } | null {
+  const m = text.match(/^\\(i|ir)\b\s*([\s\S]*)$/i);
+  if (!m) return null;
+  const file = stripIncludeQuotes(m[2].trim());
+  if (!file) throw new Error(`\\${m[1]} requires a file path`);
+  return { file, relative: m[1].toLowerCase() === 'ir' };
+}
+
+function stripIncludeQuotes(file: string): string {
+  if (
+    file.length >= 2 &&
+    ((file[0] === "'" && file[file.length - 1] === "'") ||
+      (file[0] === '"' && file[file.length - 1] === '"'))
+  ) {
+    return file.slice(1, -1);
+  }
+  return file;
+}
+
+function resolveIncludeFile(file: string, sourceFile: string | undefined, relative: boolean): string {
+  if (!relative || path.isAbsolute(file)) return file;
+  if (!sourceFile) return file;
+  return path.join(path.dirname(sourceFile), file);
 }
 
 /**

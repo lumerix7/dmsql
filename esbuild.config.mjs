@@ -1,5 +1,5 @@
 import { build, context } from 'esbuild';
-import { rmSync } from 'fs';
+import { rmSync, chmodSync } from 'fs';
 
 const isWatch = process.argv.includes('--watch');
 
@@ -36,5 +36,8 @@ if (isWatch) {
   console.error('Watching for changes...');
 } else {
   await build(buildOptions);
+  // 产物带 shebang 但 esbuild 写出默认 0644; 补 +x 让 bin 可直接执行
+  // (npm install 会经 package.json bin 补权限, 但本地 npm link 后重建会丢, 故显式 chmod)
+  for (const bin of ['dist/cli.js', 'dist/dmdump.js']) chmodSync(bin, 0o755);
   console.error('Build complete!');
 }

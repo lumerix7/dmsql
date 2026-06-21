@@ -1,21 +1,22 @@
 /**
- * 客户端侧元命令 (不发数据库) : \! \cd \echo \qecho
+ * 客户端侧元命令 (不发数据库) : \! \cd \echo \qecho \warn
  *
  * 这些命令在非交互 (runner) 与 REPL (shell) 两路通用, 故抽到此处.
  * - \! [cmd]   执行 shell 命令 (无参时开交互子 shell)
  * - \cd [dir]  改变工作目录 (无参回 HOME)
  * - \echo ...  输出到 stdout (始终)
  * - \qecho ... 输出到"查询输出流" (受 \o 重定向影响)
+ * - \warn ...  输出到 stderr
  */
 
 import os from 'os';
 import { spawnSync } from 'child_process';
 import { interpolate, type VarStore } from '../core/vars';
 
-/** 是否为客户端命令 (\! \cd \echo \qecho)  */
+/** 是否为客户端命令 (\! \cd \echo \qecho \warn)  */
 export function isClientCommand(line: string): boolean {
   const t = line.trimStart();
-  return t.startsWith('\\!') || /^\\(cd|echo|qecho)\b/.test(t);
+  return t.startsWith('\\!') || /^\\(cd|echo|qecho|warn)\b/.test(t);
 }
 
 /**
@@ -35,21 +36,32 @@ export function runClientCommand(
     return true;
   }
 
-  const m = t.match(/^\\(cd|echo|qecho)\b\s*([\s\S]*)$/);
+  const m = t.match(/^\\(cd|echo|qecho|warn)\b\s*([\s\S]*)$/);
   if (!m) return false;
   const cmd = m[1];
-  const rest = vars ? interpolate(m[2], vars) : m[2];
+  // \cd/\echo/\qecho/\warn 参数是纯文本: 用 plain 插值, 文中 `--`/引号不抑制 :var 替换
+  const subst = (s: string): string => (vars ? interpolate(s, vars, true) : s);
 
   if (cmd === 'cd') {
-    process.chdir(rest.trim() || os.homedir());
+    process.chdir(subst(m[2]).trim() || os.homedir());
     return true;
   }
+  // -n (抑制换行) 在原始参数上判定, 早于插值: 避免 :var 展开成 "-n ..." 被误当 flag (对齐 psql)
+  let raw = m[2];
+  const noNewline = raw === '-n' || raw.startsWith('-n ');
+  if (noNewline) raw = raw.slice(2).trimStart();
+  const rest = subst(raw);
+
   if (cmd === 'echo') {
-    process.stdout.write(rest + '\n');
+    process.stdout.write(rest + (noNewline ? '' : '\n'));
+    return true;
+  }
+  if (cmd === 'warn') {
+    process.stderr.write(rest + (noNewline ? '' : '\n'));
     return true;
   }
   // qecho
-  queryOut.write(rest + '\n');
+  queryOut.write(rest + (noNewline ? '' : '\n'));
   return true;
 }
 

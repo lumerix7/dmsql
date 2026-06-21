@@ -16,12 +16,13 @@ import chalk from 'chalk';
 import { Connection } from '../core/connection';
 import { runStatement } from '../core/query-engine';
 import { splitWithRemainder, splitStatements } from '../core/sql-splitter';
-import { extractItems } from '../runner';
+import { extractItems, MAX_INCLUDE_DEPTH } from '../runner';
 import { CliError } from '../core/error-mapper';
 import { renderResult } from '../render';
 import { runMeta } from '../meta/registry';
 import { renderDescribe } from '../meta/describe';
-import { parseCopy, runCopy } from '../meta/copy';
+import { assertCopyAllowedInRepl, parseCopy, runCopy } from '../meta/copy';
+import { describeQuery, parseQueryTool, runGset } from '../meta/query-tools';
 import {
   VarStore,
   interpolate,
@@ -87,6 +88,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   // \o 重定向的查询输出流 (null = stdout) ; lastSql 供 \watch / \g 空缓冲复用
   let queryOutStream: fs.WriteStream | null = null;
   let lastSql = '';
+  let currentScriptFile: string | undefined;
+  let scriptDepth = 0; // \i/\ir 嵌套深度, 防自引用/环 (见 MAX_INCLUDE_DEPTH)
   let watching = false; // \watch 进行中: 忽略 line 事件, 靠 rl 'SIGINT' 退出
   let queryCancel: (() => void) | null = null;
   const cond = new CondStack(); // \if/\elif/\else/\endif 条件栈
@@ -427,6 +430,34 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           }
           return false;
         }
+        case 'gset':
+        case 'gdesc': {
+          const sqlText = buffer.trim() || lastSql;
+          buffer = '';
+          if (!sqlText) {
+            process.stdout.write(chalk.gray('(empty query buffer)\n'));
+            return false;
+          }
+          const statements = splitStatements(sqlText);
+          if (statements.length !== 1) {
+            throw new Error(`\\${cmd}: requires exactly one query in the query buffer`);
+          }
+          const only = statements[0]!;
+          const sql = interpolate(only, vars);
+          if (echoesQueries(vars.get('ECHO'))) process.stderr.write(chalk.gray(sql + '\n'));
+          await ensureOpen();
+          lastSql = only;
+          if (cmd === 'gset') {
+            const tool = parseQueryTool(input);
+            const msg = await runGset(conn, sql, vars, tool.arg ?? '', true);
+            process.stdout.write(chalk.gray(msg + '\n'));
+          } else {
+            const result = await describeQuery(conn, sql, true);
+            const rr: RenderOptions = qout() !== process.stdout ? { ...render, color: false } : render;
+            await paged((o) => renderResult(result, rr, o), qout());
+          }
+          return false;
+        }
         case 'p': {
           const b = buffer.trim() ? buffer : lastSql;
           process.stdout.write((b || 'Query buffer is empty.') + '\n');
@@ -502,12 +533,20 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           return false;
         case 'copy': {
           await ensureOpen();
-          const msg = await runCopy(conn, parseCopy(input), true);
+          const spec = parseCopy(input);
+          assertCopyAllowedInRepl(spec);
+          const msg = await runCopy(conn, spec, true, {
+            stdin: process.stdin,
+            stdout: qout(),
+          });
           process.stdout.write(chalk.gray(msg + '\n'));
           return false;
         }
         case 'i':
-          await runScriptFile(arg);
+          await runScriptFile(arg, false);
+          return false;
+        case 'ir':
+          await runScriptFile(arg, true);
           return false;
         case 'e':
           await editAndRun();
@@ -708,26 +747,57 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       );
     }
 
-    async function runScriptFile(file?: string): Promise<void> {
-      if (!file) throw new Error('\\i requires a file path');
-      const text = fs.readFileSync(file, 'utf8');
+    async function runScriptFile(file?: string, relative = false): Promise<void> {
+      if (!file) throw new Error(relative ? '\\ir requires a file path' : '\\i requires a file path');
+      if (scriptDepth >= MAX_INCLUDE_DEPTH) {
+        throw new Error(
+          `\\${relative ? 'ir' : 'i'}: include nesting too deep (> ${MAX_INCLUDE_DEPTH}), possible cycle: ${file}`
+        );
+      }
+      const resolved = resolveScriptFile(stripScriptFileQuotes(file), currentScriptFile, relative);
+      const text = fs.readFileSync(resolved, 'utf8');
       // 与非交互 -f 一致: 脚本里可混 SQL 与元命令 (含 \copy).
       // 默认出错继续 (对齐 psql ON_ERROR_STOP=off); 置 ON_ERROR_STOP 时首错即停.
-      for (const item of extractItems([text])) {
-        try {
-          if (item.kind === 'meta') {
-            const stop = await handleMeta(item.text);
-            if (stop) {
-              rl.close();
-              return;
+      const prevScript = currentScriptFile;
+      currentScriptFile = resolved;
+      scriptDepth++;
+      try {
+        for (const item of extractItems([{ text, file: resolved }])) {
+          try {
+            if (item.kind === 'meta') {
+              const stop = await handleMeta(item.text);
+              if (stop) {
+                rl.close();
+                return;
+              }
+            } else if (item.kind === 'meta-sql') {
+              if (item.sqlCount !== 1 || !item.sql.trim()) {
+                throw new Error(`${item.text}: requires exactly one query in the query buffer`);
+              }
+              const tool = parseQueryTool(item.text);
+              const sql = interpolate(item.sql, vars);
+              if (echoesQueries(vars.get('ECHO'))) process.stderr.write(chalk.gray(sql + '\n'));
+              await ensureOpen();
+              lastSql = item.sql;
+              if (tool.cmd === 'gset') {
+                const msg = await runGset(conn, sql, vars, tool.arg ?? '', true);
+                process.stdout.write(chalk.gray(msg + '\n'));
+              } else {
+                const result = await describeQuery(conn, sql, true);
+                const rr: RenderOptions = qout() !== process.stdout ? { ...render, color: false } : render;
+                await paged((o) => renderResult(result, rr, o), qout());
+              }
+            } else if (item.text.trim()) {
+              await execSql(item.text);
             }
-          } else if (item.text.trim()) {
-            await execSql(item.text);
+          } catch (error) {
+            printError(error);
+            if (varIsOn(vars.get('ON_ERROR_STOP'))) return;
           }
-        } catch (error) {
-          printError(error);
-          if (varIsOn(vars.get('ON_ERROR_STOP'))) return;
         }
+      } finally {
+        currentScriptFile = prevScript;
+        scriptDepth--;
       }
     }
 
@@ -747,28 +817,18 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     /** 启动: 先跑 .dmsqlrc (对齐 .psqlrc) , 再显示首个提示符 */
     async function startup(): Promise<void> {
       const rc = process.env.DMSQLRC || path.join(os.homedir(), '.dmsqlrc');
-      let text: string | null = null;
       try {
-        text = fs.readFileSync(rc, 'utf8');
+        fs.accessSync(rc, fs.constants.R_OK);
       } catch {
-        text = null; // 不存在则跳过
+        setPrompt();
+        rl.resume();
+        rl.prompt();
+        return;
       }
-      if (text !== null) {
-        for (const item of extractItems([text])) {
-          try {
-            if (item.kind === 'meta') {
-              const stop = await handleMeta(item.text);
-              if (stop) {
-                rl.close();
-                return;
-              }
-            } else if (item.text.trim()) {
-              await execSql(item.text);
-            }
-          } catch (error) {
-            printError(error); // rc 出错不阻断进入 REPL
-          }
-        }
+      try {
+        await runScriptFile(rc, false);
+      } catch (error) {
+        printError(error); // rc 出错不阻断进入 REPL
       }
       setPrompt();
       rl.resume();
@@ -786,6 +846,22 @@ function isSuperuser(user: string): boolean {
 
 function promptFor(label: string, continuation: boolean, char: '>' | '#'): string {
   return `${label}${continuation ? '-' : '='}${char} `;
+}
+
+function stripScriptFileQuotes(file: string): string {
+  if (
+    file.length >= 2 &&
+    ((file[0] === "'" && file[file.length - 1] === "'") ||
+      (file[0] === '"' && file[file.length - 1] === '"'))
+  ) {
+    return file.slice(1, -1);
+  }
+  return file;
+}
+
+function resolveScriptFile(file: string, currentScriptFile: string | undefined, relative: boolean): string {
+  if (!relative || path.isAbsolute(file)) return file;
+  return currentScriptFile ? path.join(path.dirname(currentScriptFile), file) : file;
 }
 
 /**

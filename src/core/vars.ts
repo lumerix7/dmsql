@@ -73,7 +73,12 @@ export class VarStore {
  * - :name 原样文本插入; :'name' 包成 SQL 字符串字面量 (内嵌 ' 双写) ;
  *   :"name" 包成 SQL 标识符 (内嵌 " 双写) .
  */
-export function interpolate(sql: string, vars: VarStore): string {
+/**
+ * 把 `:name` / `:'name'` / `:"name"` 替换为变量值.
+ * plain=true: 纯文本模式 (如 \echo/\qecho/\warn 参数) , 不识别 SQL 注释/引号上下文,
+ *             故 `--` `/* *\/` `'` `"` 不再抑制其后的变量替换 (对齐 psql echo 语义) .
+ */
+export function interpolate(sql: string, vars: VarStore, plain = false): string {
   // 快路径: 语句无冒号则不可能含变量引用, 原样返回 (绝大多数语句走此分支)
   if (!sql.includes(':')) return sql;
 
@@ -127,30 +132,32 @@ export function interpolate(sql: string, vars: VarStore): string {
       continue;
     }
 
-    // 普通上下文: 检测进入注释/字符串
-    if (ch === '-' && next === '-') {
-      inLineComment = true;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      inBlockComment = true;
-      out += ch + next;
-      i += 2;
-      continue;
-    }
-    if (ch === "'") {
-      inSingle = true;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === '"') {
-      inDouble = true;
-      out += ch;
-      i++;
-      continue;
+    // 普通上下文: 检测进入注释/字符串 (plain 文本不识别 SQL 注释/引号, 全程可替换)
+    if (!plain) {
+      if (ch === '-' && next === '-') {
+        inLineComment = true;
+        out += ch;
+        i++;
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        inBlockComment = true;
+        out += ch + next;
+        i += 2;
+        continue;
+      }
+      if (ch === "'") {
+        inSingle = true;
+        out += ch;
+        i++;
+        continue;
+      }
+      if (ch === '"') {
+        inDouble = true;
+        out += ch;
+        i++;
+        continue;
+      }
     }
 
     // 变量替换: 仅普通上下文的 ':'

@@ -122,9 +122,12 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'cservice':
     case 'password':
     case 'i':
+    case 'ir':
     case 'e':
     case 'g':
     case 'gx':
+    case 'gset':
+    case 'gdesc':
     case 'gexec':
     case 'p':
     case 'r':
@@ -174,10 +177,16 @@ function helpText(): string {
     '  \\dservice [name]  list configured services or one service (dmsql-specific)',
     '  \\! [cmd]          run shell command (no arg: subshell)',
     '  \\cd [dir]         change working directory',
-    '  \\echo [text]      write text to stdout',
-    '  \\qecho [text]     write text to query output (honors \\o)',
+    '  \\echo [-n] [text]  write text to stdout (-n: no trailing newline)',
+    '  \\qecho [-n] [text] write text to query output (honors \\o)',
+    '  \\warn [-n] [text]  write text to stderr',
     '  \\?                this help',
     '  \\q                quit / stop remaining execution',
+    'Scripts & REPL:',
+    '  \\gset [prefix]    execute query buffer into variables (single row)',
+    '  \\gdesc            describe query-buffer result columns',
+    '  \\i <file>         run script file',
+    '  \\ir <file>        run script file relative to current script',
     'REPL-only:',
     '  \\g [file]         execute query buffer (optionally to file)',
     '  \\gx               execute query buffer with expanded output',
@@ -200,7 +209,6 @@ function helpText(): string {
     '  \\c [tgt [user [host [port]]]]  switch schema (SET SCHEMA) or reconnect (user/host); - keeps current',
     '  \\cservice <name>  reconnect using a configured service (dmsql-specific)',
     '  \\password [user]  change a user password (hidden input, ALTER USER)',
-    '  \\i <file>         run script file',
     '  \\e                edit in external editor then run',
     'Conditionals (scripts & REPL):',
     '  \\if EXPR / \\elif EXPR / \\else / \\endif   conditional blocks',

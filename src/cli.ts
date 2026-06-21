@@ -8,7 +8,7 @@ import fs from 'fs';
 import { Command, Option, InvalidArgumentError } from 'commander';
 import chalk from 'chalk';
 import { ConfigManager } from './config/config-manager';
-import { run } from './runner';
+import { run, type SourceInput } from './runner';
 import { runRepl } from './repl/shell';
 import { promptPassword } from './util/prompt';
 import { lookupDmpass } from './util/dmpass';
@@ -302,11 +302,11 @@ Notes:
     if (opts.echoHidden && initialVars.ECHO_HIDDEN === undefined) initialVars.ECHO_HIDDEN = 'on';
 
     // 收集 SQL 来源: -c, -f, 否则非 TTY 时读 stdin
-    const sources: string[] = [];
+    const sources: SourceInput[] = [];
     for (const sql of opts.command as string[]) sources.push(sql);
     for (const file of opts.file as string[]) {
       try {
-        sources.push(fs.readFileSync(file, 'utf8'));
+        sources.push({ text: fs.readFileSync(file, 'utf8'), file });
       } catch (error) {
         process.stderr.write(
           chalk.red(`error: cannot read file ${file}: ${error instanceof Error ? error.message : String(error)}\n`)

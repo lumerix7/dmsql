@@ -136,10 +136,11 @@ local-# \p                       -- 显示当前查询缓冲
 local-# \g                       -- 执行缓冲 (= 分号); \g file 写文件; \gx 扩展显示
 local=# \r                       -- 清空缓冲
 local=# \gexec                   -- 执行缓冲, 把结果每格当 SQL 顺序执行 (元编程)
+local=# \gset                    -- 单行查询结果写入变量; \gdesc 查看结果列元数据
 local=# \o out.txt               -- 重定向查询结果到文件; \o 无参回到 stdout
 local=# \watch 2                 -- 每 2 秒重跑上条查询 (Ctrl-C 停止)
 local=# \! ls                    -- 执行 shell 命令; \cd 切目录
-local=# \echo done               -- 写 stdout; \qecho 写查询输出 (受 \o 影响)
+local=# \echo done               -- 写 stdout; \qecho 写查询输出 (受 \o 影响); \warn 写 stderr (均支持 -n 抑制换行)
 ```
 
 脚本流程控制 `\if`/`\elif`/`\else`/`\endif` (脚本与 REPL 通用, 表达式经 `:var` 插值后按布尔解析):
@@ -217,10 +218,14 @@ dmsql -c 'select 1' -P border=2 -P linestyle=unicode   # Unicode box ┌─┬�
 dmsql -c '\copy users to users.csv'                       # 表 → CSV
 dmsql -c '\copy (select * from t where a=1) to t.tsv tsv' # 查询 → TSV
 dmsql -c '\copy users from users.csv csv header'          # CSV → 表 (首行为列名)
+dmsql -c '\copy users to stdout csv header' > users.csv   # 查询结果写 stdout
+cat users.csv | dmsql -c '\copy users from stdin csv header'
 dmsql -c "\copy t to t.txt csv null 'NULL' delimiter '|'" # NULL 占位 + 自定义分隔符
 ```
 
-选项: `csv`/`tsv`, `header`, `null '<串>'` (导出写它/导入遇它转 NULL), `delimiter '<字符>'` (覆盖默认 `,`/`\t`).
+选项: `csv`/`tsv`, `header`, `null '<串>'` (导出写它/导入遇它转 NULL), `delimiter '<字符>'` (覆盖默认 `,`/`\t`). `to stdout` / `from stdin` 用于管道.
+
+> `to stdout` 写"当前查询输出流": 默认即进程 stdout, 但若已用 `\o`/`-o` 重定向, 则随之写入该文件 (与普通查询结果一致); REPL 下 `from stdin` 被拒 (与 readline 输入冲突), 请改用文件.
 
 ## 逻辑导出 dmdump (对齐 pg_dump)
 

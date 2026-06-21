@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { extractItems } from '../runner';
-import { parseCopy, parseCsv, parseTsv, isCopyCommand } from '../meta/copy';
+import { assertCopyAllowedInRepl, parseCopy, parseCsv, parseTsv, isCopyCommand } from '../meta/copy';
 import { matchDmpass, parseDmpassLine } from '../util/dmpass';
 import { ConfigManager } from '../config/config-manager';
 import { passwordPrompt } from '../util/prompt';
@@ -47,6 +47,18 @@ describe('parseCopy', () => {
       direction: 'to', source: 't', file: 'x.csv', format: 'csv', header: true,
       nullStr: 'NULL', delimiter: '|',
     });
+  });
+  it('支持 stdin/stdout 作为客户端流端点', () => {
+    expect(parseCopy('\\copy t to stdout csv header')).toMatchObject({
+      direction: 'to', source: 't', file: 'stdout', format: 'csv', header: true,
+    });
+    expect(parseCopy('\\copy t from stdin csv')).toMatchObject({
+      direction: 'from', source: 't', file: 'stdin', format: 'csv',
+    });
+  });
+  it('REPL 中拒绝 from stdin, 避免与 readline 输入冲突', () => {
+    expect(() => assertCopyAllowedInRepl(parseCopy('\\copy t from stdin csv'))).toThrow(/non-interactive mode/);
+    expect(() => assertCopyAllowedInRepl(parseCopy('\\copy t to stdout csv'))).not.toThrow();
   });
   it('null 缺值报错', () => {
     expect(() => parseCopy('\\copy t from x.csv null')).toThrow(/requires a value/);
