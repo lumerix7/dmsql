@@ -30,6 +30,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:it": "vitest run src/__tests__/dump.integration.test.ts",
     "format": "prettier --write \"src/**/*.ts\"",
     "prepack": "npm run build"
   },

@@ -50,20 +50,78 @@ interface TableRef {
   name: string;
 }
 
+interface SeqRef {
+  owner: string;
+  name: string;
+}
+
+/** owner+name 合成唯一键 (精确大小写; \u0000 分隔避免与名字内容冲突) */
+function refKey(owner: string, name: string): string {
+  return owner + '\u0000' + name;
+}
+
+/** FK 依赖边: child 表依赖 parent 表 (parent 须先建/先灌) */
+export interface FkEdge {
+  child: string;
+  parent: string;
+}
+
+/**
+ * 按 FK 依赖拓扑排序 (父表在前). DFS 后序: 先递归依赖 (parent) 再压入自身.
+ * 只考虑集合内的边; 自引用 (child===parent) 忽略 (不影响表序) .
+ * 检测到回边 → cyclic=true (仍给出尽力顺序, 不丢表) .
+ */
+export function orderByDependency(
+  keys: string[],
+  edges: FkEdge[]
+): { order: string[]; cyclic: boolean } {
+  const inSet = new Set(keys);
+  const deps = new Map<string, string[]>();
+  for (const k of keys) deps.set(k, []);
+  for (const e of edges) {
+    if (e.child !== e.parent && inSet.has(e.child) && inSet.has(e.parent)) {
+      deps.get(e.child)!.push(e.parent);
+    }
+  }
+  const order: string[] = [];
+  const state = new Map<string, number>(); // 0/undef=未访问, 1=访问中, 2=完成
+  let cyclic = false;
+  const visit = (k: string): void => {
+    const s = state.get(k) ?? 0;
+    if (s === 2) return;
+    if (s === 1) {
+      cyclic = true;
+      return;
+    }
+    state.set(k, 1);
+    for (const p of deps.get(k) ?? []) visit(p);
+    state.set(k, 2);
+    order.push(k);
+  };
+  for (const k of keys) visit(k);
+  return { order, cyclic };
+}
+
 /** 导出主流程; 返回退出码 (0 成功, 1 无匹配/错误) */
 export async function dump(
   conn: Connection,
   opts: DumpOptions,
   out: NodeJS.WritableStream
 ): Promise<number> {
-  const tables = await resolveTables(conn, opts);
-  if (tables.length === 0) {
+  const resolved = await resolveTables(conn, opts);
+  if (resolved.length === 0) {
     process.stderr.write('dmdump: no matching tables found\n');
     return 1;
   }
+  // v2: 按 FK 依赖拓扑排序 (父表在前) - 内联 FK + 父先建先灌即可回放, 无需剥离/延后约束.
+  const tables = await orderTablesByFk(conn, resolved);
   if (opts.verbose) {
     process.stderr.write(`dmdump: ${tables.length} table(s) to dump\n`);
   }
+  // schema 级导出 (无 -t include) 才带序列; 定向 -t 单表不牵连同 schema 的序列.
+  const schemaScoped = opts.tables.length === 0;
+  const sequences =
+    !opts.dataOnly && schemaScoped ? await resolveSequences(conn, tables, opts) : [];
 
   writeHeader(out, opts);
 
@@ -72,6 +130,29 @@ export async function dump(
     await configureMetadata(conn, opts);
   }
 
+  // --clean: 反序 DROP - 子表先于父表 (避免 FK 阻塞) ; 表全部 drop 后再 drop 序列.
+  if (opts.clean) {
+    const ifExists = opts.ifExists ? 'IF EXISTS ' : '';
+    if (opts.dataOnly) {
+      // 仅数据: TRUNCATE (反序, 子表先)
+      for (const t of [...tables].reverse()) {
+        out.write(`TRUNCATE TABLE ${tableRef(t, opts.noOwner)};\n`);
+      }
+    } else {
+      for (const t of [...tables].reverse()) {
+        out.write(`DROP TABLE ${ifExists}${tableRef(t, opts.noOwner)};\n`);
+      }
+      for (const s of [...sequences].reverse()) {
+        out.write(`DROP SEQUENCE ${ifExists}${seqRef(s, opts.noOwner)};\n`);
+      }
+    }
+    out.write('\n');
+  }
+
+  // 正序建: 序列先于表 (表默认值可能引用) , 然后逐表 DDL + 数据.
+  for (const s of sequences) {
+    await dumpSequenceDdl(conn, s, opts, out);
+  }
   for (const t of tables) {
     if (!opts.dataOnly) {
       await dumpTableDdl(conn, t, opts, out);
@@ -226,12 +307,7 @@ async function dumpTableDdl(
 ): Promise<void> {
   if (opts.verbose) process.stderr.write(`dmdump: dumping schema of ${t.owner}.${t.name}\n`);
 
-  const ref = tableRef(t, opts.noOwner);
-  if (opts.clean) {
-    const ifExists = opts.ifExists ? 'IF EXISTS ' : '';
-    out.write(`DROP TABLE ${ifExists}${ref};\n`);
-  }
-
+  // DROP 由 dump() 的 --clean 阶段统一反序发出 (子表先, 避免 FK 阻塞) , 此处只产 CREATE.
   const sql = `SELECT DBMS_METADATA.GET_DDL('TABLE', '${escLit(t.name)}', '${escLit(t.owner)}') AS DDL FROM DUAL`;
   const res = await runStatement(conn, sql);
   let ddl = '';
@@ -269,10 +345,7 @@ async function dumpTableData(
 
   const ref = tableRef(t, opts.noOwner);
 
-  // 仅数据 + clean: 先 TRUNCATE (DDL DDL 已存在的前提下保证幂等)
-  if (opts.dataOnly && opts.clean) {
-    out.write(`TRUNCATE TABLE ${ref};\n`);
-  }
+  // 仅数据 + clean 的 TRUNCATE 已由 dump() 的 --clean 阶段反序统一发出 (子表先) .
 
   // extendedMetaData=true: dmdb 默认 metaData 只有列名; 开启后才拿到 dbTypeName,
   // 而 toSqlLiteral 的引号判定完全依赖列类型 (见 literal.ts 头部说明) .
@@ -294,4 +367,102 @@ async function dumpTableData(
 /** 表引用: noOwner → "tab"; 否则 "owner"."tab" */
 function tableRef(t: TableRef, noOwner: boolean): string {
   return noOwner ? `"${t.name}"` : `"${t.owner}"."${t.name}"`;
+}
+
+/** 序列引用: noOwner → "seq"; 否则 "owner"."seq" */
+function seqRef(s: SeqRef, noOwner: boolean): string {
+  return noOwner ? `"${s.name}"` : `"${s.owner}"."${s.name}"`;
+}
+
+/**
+ * 按 FK 依赖对已解析的表拓扑排序 (父表在前) .
+ * 查所选表 owner 范围内的 FK 边, 过滤到所选集合内, 拓扑排序; 检测到环则告警 + 尽力序.
+ */
+async function orderTablesByFk(conn: Connection, tables: TableRef[]): Promise<TableRef[]> {
+  if (tables.length < 2) return tables;
+  const owners = [...new Set(tables.map((t) => t.owner))];
+  const ownerList = owners.map((o) => `'${escLit(o)}'`).join(', ');
+  const sql =
+    `SELECT a.OWNER AS C_OWNER, a.TABLE_NAME AS C_NAME, r.OWNER AS P_OWNER, r.TABLE_NAME AS P_NAME ` +
+    `FROM ALL_CONSTRAINTS a ` +
+    `JOIN ALL_CONSTRAINTS r ON a.R_OWNER = r.OWNER AND a.R_CONSTRAINT_NAME = r.CONSTRAINT_NAME ` +
+    `WHERE a.CONSTRAINT_TYPE = 'R' AND a.OWNER IN (${ownerList})`;
+  const edges: FkEdge[] = [];
+  try {
+    const res = await runStatement(conn, sql);
+    if (res.kind === 'query') {
+      for await (const row of res.rows) {
+        edges.push({
+          child: refKey(String(row.C_OWNER), String(row.C_NAME)),
+          parent: refKey(String(row.P_OWNER), String(row.P_NAME)),
+        });
+      }
+    }
+  } catch {
+    return tables; // FK 查询失败不致命: 退回原序
+  }
+  const keys = tables.map((t) => refKey(t.owner, t.name));
+  const { order, cyclic } = orderByDependency(keys, edges);
+  if (cyclic) {
+    process.stderr.write(
+      'dmdump: warning: circular foreign keys detected; table order is best-effort ' +
+        '(replay may need manual constraint handling)\n'
+    );
+  }
+  const byKey = new Map(tables.map((t) => [refKey(t.owner, t.name), t]));
+  return order.map((k) => byKey.get(k)).filter((t): t is TableRef => t !== undefined);
+}
+
+/** 解析所选表 owner 范围内的全部序列 (schema 级导出用) */
+async function resolveSequences(
+  conn: Connection,
+  tables: TableRef[],
+  opts: DumpOptions
+): Promise<SeqRef[]> {
+  const owners = [...new Set(tables.map((t) => t.owner))];
+  const ownerList = owners.map((o) => `'${escLit(o)}'`).join(', ');
+  const sql =
+    `SELECT SEQUENCE_OWNER, SEQUENCE_NAME FROM ALL_SEQUENCES ` +
+    `WHERE SEQUENCE_OWNER IN (${ownerList}) ORDER BY SEQUENCE_OWNER, SEQUENCE_NAME`;
+  const out: SeqRef[] = [];
+  try {
+    const res = await runStatement(conn, sql);
+    if (res.kind === 'query') {
+      for await (const row of res.rows) {
+        out.push({ owner: String(row.SEQUENCE_OWNER), name: String(row.SEQUENCE_NAME) });
+      }
+    }
+  } catch {
+    if (opts.verbose) process.stderr.write('dmdump: ALL_SEQUENCES query failed, skipping sequences\n');
+  }
+  return out;
+}
+
+/** 单序列 DDL: GET_DDL('SEQUENCE', ...) ; 默认去 owner 前缀 (--owner 保留) */
+async function dumpSequenceDdl(
+  conn: Connection,
+  s: SeqRef,
+  opts: DumpOptions,
+  out: NodeJS.WritableStream
+): Promise<void> {
+  if (opts.verbose) process.stderr.write(`dmdump: dumping sequence ${s.owner}.${s.name}\n`);
+  const sql = `SELECT DBMS_METADATA.GET_DDL('SEQUENCE', '${escLit(s.name)}', '${escLit(s.owner)}') AS DDL FROM DUAL`;
+  let ddl = '';
+  try {
+    const res = await runStatement(conn, sql);
+    if (res.kind === 'query') {
+      for await (const row of res.rows) {
+        ddl = row.DDL == null ? '' : String(row.DDL);
+      }
+    }
+  } catch {
+    process.stderr.write(`dmdump: warning: GET_DDL failed for sequence ${s.owner}.${s.name}\n`);
+    return;
+  }
+  ddl = ddl.replace(/\r\n/g, '\n').trim();
+  if (!ddl) return;
+  if (opts.noOwner) ddl = ddl.split(`"${s.owner}".`).join('');
+  out.write(ddl);
+  if (!ddl.endsWith(';')) out.write(';');
+  out.write('\n\n');
 }

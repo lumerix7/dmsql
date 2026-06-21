@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { toSqlLiteral } from '../dump/literal';
-import { buildResolveSql, type DumpOptions } from '../dump/dumper';
+import { buildResolveSql, orderByDependency, type DumpOptions } from '../dump/dumper';
 
 describe('toSqlLiteral', () => {
   it('NULL / undefined → NULL (任何列类型)', () => {
@@ -125,5 +125,46 @@ describe('buildResolveSql', () => {
   it('转义单引号防注入', () => {
     const sql = buildResolveSql(baseOpts({ tables: ["x'y"] }));
     expect(sql).toContain("UPPER(TABLE_NAME) LIKE UPPER('x''y')");
+  });
+});
+
+describe('orderByDependency (FK 拓扑排序, 父表在前)', () => {
+  it('父子: child 依赖 parent → parent 在前', () => {
+    const { order, cyclic } = orderByDependency(['C', 'P'], [{ child: 'C', parent: 'P' }]);
+    expect(order).toEqual(['P', 'C']);
+    expect(cyclic).toBe(false);
+  });
+  it('链 A→B→C: 最底层依赖最先', () => {
+    const { order } = orderByDependency(
+      ['A', 'B', 'C'],
+      [
+        { child: 'A', parent: 'B' },
+        { child: 'B', parent: 'C' },
+      ]
+    );
+    expect(order).toEqual(['C', 'B', 'A']);
+  });
+  it('无边: 保持输入顺序', () => {
+    expect(orderByDependency(['X', 'Y', 'Z'], []).order).toEqual(['X', 'Y', 'Z']);
+  });
+  it('循环 A↔B: cyclic=true 且不丢表', () => {
+    const { order, cyclic } = orderByDependency(
+      ['A', 'B'],
+      [
+        { child: 'A', parent: 'B' },
+        { child: 'B', parent: 'A' },
+      ]
+    );
+    expect(cyclic).toBe(true);
+    expect(order.sort()).toEqual(['A', 'B']);
+  });
+  it('自引用 FK 忽略 (不影响序, 不算环)', () => {
+    const { order, cyclic } = orderByDependency(['T'], [{ child: 'T', parent: 'T' }]);
+    expect(order).toEqual(['T']);
+    expect(cyclic).toBe(false);
+  });
+  it('指向集合外的边忽略', () => {
+    const { order } = orderByDependency(['A'], [{ child: 'A', parent: 'OUTSIDE' }]);
+    expect(order).toEqual(['A']);
   });
 });

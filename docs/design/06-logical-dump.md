@@ -170,11 +170,42 @@ dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输
   在 DM 可用后改回参数控制即可根治.
 - **保真**: 权限/分区/统计/同义词等不导出; 需要全保真请用方案 A (`dexp`) .
 
+## 默认格式 vs pg_dump (对比基线 + 配置 backlog)
+
+> 2026-06-25 实测对比: 同一张表 (`id int pk, customer varchar(50), amount numeric(10,2), created date`, 3 行,
+> 含 `O'Brien`/中文/NULL) 分别用 `dmdump --service X -t T` (纯默认) 与 PG16 `pg_dump -t demo_orders demo`
+> (纯默认, docker `postgres:16.10`) 导出. 样例存档见 commit 附记 / 会话 scratchpad
+> `pg_default.sql` & `dmdump_default.sql`.
+
+**两者形态同源** (纯 SQL, schema+data, →stdout, 不 DROP, 客户端 `-f` 回放),**默认取向不同**:
+dmdump 默认 = **迁移友好** (去 owner / INSERT / 内联约束) ≈ `pg_dump --no-owner --inserts --column-inserts` + 去 schema 限定;
+pg_dump 默认 = **原样备份回原库** (带 owner / COPY / 后置约束).
+
+| 段 | pg_dump 16 默认 | dmdump 默认 |
+|---|---|---|
+| 包裹 | `\restrict`/`\unrestrict` (PG16) | 无 |
+| 头 | `-- PostgreSQL database dump` + 版本注释 + ~10 行 `SET` + `search_path` | `\set ON_ERROR_STOP on` + 3 行注释 |
+| 建表 | `CREATE TABLE public.t` + `ALTER TABLE ... OWNER TO postgres` | `CREATE TABLE "T"` (无 owner / 无 OWNER TO) |
+| 主键 | 数据**后**单独 `ALTER TABLE ONLY ... ADD CONSTRAINT ... PRIMARY KEY` | **内联** `NOT CLUSTER PRIMARY KEY("id")` |
+| 数据 | `COPY ... FROM stdin` + 制表符 + `\.` | `INSERT` 逐行, 显式列名 |
+| NULL | `\N` | `NULL` |
+| 数值标度 | 保留 `99.50`/`1234.00` | 规范化 `99.5`/`1234` (回放进 NUMBER(10,2) 后存储等价) |
+| 日期 | `2026-06-01` (纯 date) | `TO_DATE('2026-06-01 00:00:00', ...)` (DM DATE 含时分秒) |
+| 标识符 | 全小写无引号 | 双引号保留字典精确大小写 |
+| 尾 | `-- ... dump complete` | 无尾注 (DM 把末尾纯注释当空语句会解析报错) |
+
+**配置 backlog (待"dump 默认参数可配置"落地后再调)**: 当前 dump 内容 flag **每次指定** (同 pg_dump 无 dump 配置文件);
+连接已可配 (service). 将来若加项目级默认 (可选 `dump:` 块 / per-service 覆盖),候选可配项:
+默认 `clean`, 默认 `target-schema`, 默认保留/去 owner, 数据格式 (INSERT vs COPY/CSV 路, 见 v2c),
+是否后置约束 (贴近 pg_dump 风格). **默认值本身先不动**, 此表为将来调整的对比基线.
+
 ## 分期
 
 - **v1 ✅ 已实现**: 独立 bin `dmdump` (package.json 多 bin + esbuild 第二 entry; `npm i -g` 按 bin key 自动建软链, install.sh 仅补文案) ; 对象选择 `-n`/`-N`/`-t`/`-T` (均可重复, 通配, `-t` 支持 `owner.name`) ; 内容 `--schema-only`/`--data-only`/`--clean`(+`--if-exists`)/`--owner`(默认去 owner 限定, 利于迁移) /`--target-schema`(脚本头 `SET SCHEMA`) ; 输出 `-f`/`-F plain`/`-v`; 连接 flag 复用 dmsql. 表 DDL (`GET_DDL('TABLE')`, 去存储) + 逐行 INSERT (列名/类型经 `extendedMetaData` 从查询元数据精确取) ; 单表/通配多表; `-f` 落盘单文件. 字面量转义抽成**纯函数** `toSqlLiteral(val, colDbTypeName)` (单测 16 例) . 真库 round-trip 校验通过 (行数 + 逐值 diff 一致, **手测, 需活库**; 自动化 round-trip 待补) .
   - **落地修正记录** (与原设计冲突处, 后续接手务必知晓): ① `dbTypeName` 需 `extendedMetaData:true` 才有 (见上文 ⚠) ; ② 列类型直接从 `SELECT *` 的扩展元数据取, **未走 `ALL_TAB_COLUMNS`** (省一次查询, 列序天然对齐) ; ③ 本机 DM 上 `SET_TRANSFORM_PARAM` 仅 `STORAGE` 生效, `SEGMENT_ATTRIBUTES`/`SQLTERMINATOR`/`PRETTY`/`EMIT_SCHEMA` 均报不支持 (逐条 try/catch 跳过) , 故"去 owner"(默认; `--owner` 关闭) 靠**文本剥离 `"OWNER".` 前缀**实现 (非 `EMIT_SCHEMA`) ; ④ 脚本头 `\set ON_ERROR_STOP on` **必须在最前**: runner 遇元命令会 flush SQL 缓冲, 纯注释块被当空语句发给 DM 会解析报错; 同理**不写尾部独立注释**.
-- **v2**: 整 schema (对象顺序 + FK 延后 + 索引/序列) ; 大表 CSV 路.
+- **v2a ✅ 已实现**: 整 schema 有序导出的核心 - **序列** (`GET_DDL('SEQUENCE')`) + **表按 FK 依赖拓扑排序** (父表先建先灌, 见下"落地修正"). 序列仅在 schema 级导出 (无 `-t`) 时随出; `--clean` 的 DROP/TRUNCATE 改为**反序** (子表先, 避免 FK 阻塞) , 表 DROP 后再 DROP 序列. 真库 round-trip 通过 (DV2SRC 含序列+父子表 FK → 别 schema 回放: 序列/2+2 行/FK 全部重建, `--clean` 二次回放幂等).
+  - **落地修正 (与原设计冲突, 接手务必知晓)**: 原设计的 "FK 延后" 两条路在本机 DM **全不支持** - `GET_DDL('REF_CONSTRAINT',...)` 报"无效的对象类型", `SET_TRANSFORM_PARAM('REF_CONSTRAINTS'/'CONSTRAINTS_AS_ALTER', ...)` 报"非法的参数数据". 故改用**拓扑排序**: 表 DDL 保持 `GET_DDL('TABLE')` 原样 (PK/FK 内联) , 用 `ALL_CONSTRAINTS` (CONSTRAINT_TYPE='R' join 自身取 child→parent) 建依赖图, DFS 后序排父表在前. 纯函数 `orderByDependency(keys, edges)` (单测 6 例) . **不处理循环 FK** (A↔B): 检测到环 → 告警 + 尽力序 (回放可能需手工). `CONSTRAINTS=false` 参数本机**不报错** (区别于上面两个) 但未验证实际剥离效果, 未采用.
+- **v2b**: 索引 (`GET_DDL('INDEX')` 已验证可用, 但需甄别: 2 表实测冒出 6 个索引, PK 背书的可滤 `ALL_CONSTRAINTS`, 还有 `INDEX335555xx` 系统名待甄别) ; 大表 CSV 路.
 - **v3**: 视图/过程/函数/触发器 DDL.
 - **可选 A**: `--dump --native` → 检测并 spawn `dexp` (装了工具时) , 纯参数转发; 未装则报清晰错误.
 
@@ -191,10 +222,16 @@ dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输
 - ✅ `GET_DDL('TABLE')` 仍带 `"OWNER".` 前缀 (EMIT_SCHEMA 不支持) → "去 owner"(默认; `--owner` 关闭) 用文本剥离实现; 表 DDL CLOB 带 CRLF, 已归一为 LF.
 - ✅ 列类型: 必须 `extendedMetaData:true` (见上文 ⚠) ; FLOAT 特殊值 NaN/Inf 在 SQL 无裸字面量 → 退化 NULL.
 - ✅ round-trip: dump → 别 schema `-f` 回放, 行数 + 逐值 diff 一致 (bigint/FLOAT/中文/`[]` 文本均无损) .
-- ✅ `--clean`/`--if-exists`/`--target-schema`: 本机 127 实测 **DM 支持 `DROP TABLE IF EXISTS`** (对不存在的表 0 行、不报错, 非 Oracle 行为) ; `SET SCHEMA "X"` 头部注入生效, DROP+CREATE+INSERT 全落入目标 schema; `--clean` 二次回放幂等 (仍 6 行非 12) . (2026-06-23 round-trip: JK_MICROAPPS.patrol_point → 一次性 schema DMDUMP_TEST → 校验 + DROP 清理, 原表无扰动.)
+- ✅ `--clean`/`--if-exists`/`--target-schema`: 本机 127 实测 **DM 支持 `DROP TABLE IF EXISTS`** (对不存在的表 0 行, 不报错, 非 Oracle 行为) ; `SET SCHEMA "X"` 头部注入生效, DROP+CREATE+INSERT 全落入目标 schema; `--clean` 二次回放幂等 (仍 6 行非 12) . (2026-06-23 round-trip: JK_MICROAPPS.patrol_point → 一次性 schema DMDUMP_TEST → 校验 + DROP 清理, 原表无扰动.)
 
-仍待验证 (v2+):
-- `GET_DDL` 对 用户 VIEW / PROCEDURE / FUNCTION / TRIGGER / INDEX / SEQUENCE / REF_CONSTRAINT 的可用性与输出.
+已验证 (v2a):
+- ✅ `GET_DDL('SEQUENCE')` / `GET_DDL('INDEX')` 可用 (INDEX 带 `CREATE OR REPLACE` + STORAGE 子句) .
+- ❌ `GET_DDL('REF_CONSTRAINT')` "无效的对象类型"; `SET_TRANSFORM_PARAM('REF_CONSTRAINTS'/'CONSTRAINTS_AS_ALTER',...)` "非法的参数数据" - FK 延后改走拓扑排序 (见分期 v2a).
+- ✅ FK 依赖可查 (`ALL_CONSTRAINTS` R 型自 join) ; `DROP TABLE/SEQUENCE IF EXISTS` 均可用; `--clean` 反序 DROP 不被 FK 阻塞.
+
+仍待验证 (v2b+):
+- `GET_DDL` 对 用户 VIEW / PROCEDURE / FUNCTION / TRIGGER 的可用性与输出.
+- 索引甄别: `ALL_INDEXES` 里 PK/UNIQUE 背书索引 + 系统生成索引 (`INDEX335555xx`) 的过滤规则.
 - BIT/布尔, 自定义类型的字面量写法.
 - TIMESTAMP(N) / WITH TIME ZONE 的精确取回 (Date 丢分秒/时区, v1 已记 TODO; 高保真需对该列单独 `fetchAsString` 取原串) .
 - CSV 路的"目录束"布局与 `\copy` 在回放脚本里的相对路径处理.
