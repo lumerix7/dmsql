@@ -15,7 +15,7 @@ export const META_COMMANDS = [
   '\\l', '\\dn', '\\du', '\\dt', '\\dv', '\\dm', '\\di', '\\df', '\\ds', '\\d', '\\d+',
   '\\db', '\\dp', '\\z', '\\dconfig', '\\sessions', '\\locks',
   '\\sf', '\\sv',
-  '\\conninfo', '\\encoding', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\prompt', '\\getenv', '\\setenv', '\\c', '\\cservice', '\\dservice', '\\i', '\\ir', '\\e', '\\password',
+  '\\conninfo', '\\encoding', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\prompt', '\\getenv', '\\setenv', '\\c', '\\cservice', '\\dservice', '\\i', '\\ir', '\\e', '\\ef', '\\ev', '\\password',
   '\\g', '\\gx', '\\gexec', '\\gset', '\\gdesc', '\\p', '\\r', '\\w', '\\s', '\\o', '\\watch',
   '\\a', '\\t', '\\f',
   '\\if', '\\elif', '\\else', '\\endif',
@@ -27,6 +27,8 @@ export interface CompletionSources {
   keywords: string[];
   metaCommands: string[];
   tables: string[];
+  views: string[];
+  functions: string[];
   schemas: string[];
   aliases: string[];
 }
@@ -44,9 +46,19 @@ const PSET_VALUES: Record<string, string[]> = {
   pager: ['on', 'off'],
 };
 
-/** 接受 表/视图名 作参数的对象类元命令 (\d* 与 \sv/\sf) */
+/** 表名兜底的对象类元命令 (\d* 系列; 视图/函数/通用 \d 已在前面分流) */
 function isObjectMeta(cmd: string): boolean {
-  return cmd.startsWith('\\d') || cmd === '\\sv' || cmd === '\\sf';
+  return cmd.startsWith('\\d');
+}
+
+/** 接受 视图名 作参数的元命令 (\dv / \sv / \ev) */
+function isViewMeta(cmd: string): boolean {
+  return cmd === '\\dv' || cmd === '\\sv' || cmd === '\\ev';
+}
+
+/** 接受 函数/过程名 作参数的元命令 (\df / \sf / \ef) */
+function isFunctionMeta(cmd: string): boolean {
+  return cmd === '\\df' || cmd === '\\sf' || cmd === '\\ef';
 }
 
 /** 纯函数: 给定输入行, 返回补全候选与被补全的 token */
@@ -82,10 +94,21 @@ export function getCompletions(
     if (cmd === '\\x' && parts.length === 2) {
       return { matches: filterPrefix(['on', 'off', 'auto'], token), token };
     }
-    // 对象类元命令 (\d* / \sv / \sf): 补全表/视图名 (不含 schema. 前缀时按当前 schema 缓存)
-    if (parts.length > 1 && isObjectMeta(cmd) && !token.includes('.')) {
+    // 对象名补全 (按当前 schema 缓存; 含 schema. 前缀时不补). 分流顺序很重要:
+    // \df/\sf/\ef 和 \dv/\sv/\ev 都以 \d/\s 开头, 需先于 \d* 表名兜底判断.
+    // 先去掉尾部 +/S 修饰再分类 (与 registry 一致), 使 \sv+ / \dv+ / \dtS 等变体也正确分流.
+    if (parts.length > 1 && !token.includes('.')) {
       const up = token.toUpperCase();
-      return { matches: src.tables.filter((t) => t.toUpperCase().startsWith(up)), token };
+      const starts = (xs: string[]): string[] => xs.filter((x) => x.toUpperCase().startsWith(up));
+      const base = cmd.replace(/[+S]+$/, '');
+      // 函数类 (\df / \sf / \ef): 补函数/过程名
+      if (isFunctionMeta(base)) return { matches: starts(src.functions), token };
+      // 视图类 (\dv / \sv / \ev): 补视图名
+      if (isViewMeta(base)) return { matches: starts(src.views), token };
+      // 通用 \d <name>: 表或视图皆可 (对齐 psql)
+      if (base === '\\d') return { matches: [...starts(src.tables), ...starts(src.views)], token };
+      // 其余 \d* (\dt 等): 表名兜底
+      if (isObjectMeta(base)) return { matches: starts(src.tables), token };
     }
     // 已在参数位但无可补来源 → 不补 (避免把命令名当参数候选)
     if (parts.length > 1) return { matches: [], token };

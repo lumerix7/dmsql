@@ -37,7 +37,7 @@ import {
 import { CondStack, isConditional } from '../core/cond';
 import { isClientCommand, runClientCommand } from '../meta/client';
 import { parsePrompt } from '../meta/prompt';
-import { encodingInfo } from '../meta/catalog';
+import { encodingInfo, showFunction, showView, buildEditTemplate } from '../meta/catalog';
 import {
   isEncodingCommand,
   parseEncodingArg,
@@ -151,6 +151,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let conn = new Connection(params);
   let opened = false;
   let tableCache: string[] = [];
+  let viewCache: string[] = []; // \dv/\sv/\ev 补全用 (当前 schema 的视图)
+  let functionCache: string[] = []; // \sf/\ef/\df 补全用 (当前 schema 的函数/过程)
   let schemaCache: string[] = []; // \c <tgt> 补全用; ALL_USERS 实例级, 不随当前 schema 变
   const aliasList = deps.config.serviceNames();
 
@@ -171,6 +173,46 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       }
     } catch {
       tableCache = [];
+    }
+  };
+
+  const refreshViewCache = async (): Promise<void> => {
+    try {
+      const owner = (params.schema || params.user).toUpperCase();
+      const result = await runStatement(
+        conn,
+        `SELECT VIEW_NAME FROM ALL_VIEWS WHERE OWNER = '${owner}'`
+      );
+      if (result.kind === 'query') {
+        const names: string[] = [];
+        for await (const row of result.rows) {
+          const v = row['VIEW_NAME'];
+          if (typeof v === 'string') names.push(v);
+        }
+        viewCache = names;
+      }
+    } catch {
+      viewCache = [];
+    }
+  };
+
+  const refreshFunctionCache = async (): Promise<void> => {
+    try {
+      const owner = (params.schema || params.user).toUpperCase();
+      const result = await runStatement(
+        conn,
+        `SELECT DISTINCT OBJECT_NAME FROM ALL_OBJECTS WHERE OWNER = '${owner}' AND OBJECT_TYPE IN ('FUNCTION','PROCEDURE')`
+      );
+      if (result.kind === 'query') {
+        const names: string[] = [];
+        for await (const row of result.rows) {
+          const v = row['OBJECT_NAME'];
+          if (typeof v === 'string') names.push(v);
+        }
+        functionCache = names;
+      }
+    } catch {
+      functionCache = [];
     }
   };
 
@@ -200,6 +242,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       }
       opened = true;
       await refreshTableCache();
+      await refreshViewCache();
+      await refreshFunctionCache();
       await refreshSchemaCache();
     }
   };
@@ -208,6 +252,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     keywords: SQL_KEYWORDS,
     metaCommands: META_COMMANDS,
     tables: tableCache,
+    views: viewCache,
+    functions: functionCache,
     schemas: schemaCache,
     aliases: aliasList,
   });
@@ -362,6 +408,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           conn = new Connection(params);
           opened = false;
           tableCache = [];
+          viewCache = [];
+          functionCache = [];
         }
         void oldConn.close();
       };
@@ -691,6 +739,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         case 'e':
           await editAndRun();
           return false;
+        case 'ef':
+          await editObject('function', arg);
+          return false;
+        case 'ev':
+          await editObject('view', arg);
+          return false;
         case 'password': {
           // \password [user]: 隐藏输入两次, 改密 (ALTER USER) ; 密码不上命令行/不进历史
           const target = arg || params.user;
@@ -841,6 +895,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         label = plan.schema;
         promptChar = isSuperuser(params.user) ? '#' : '>';
         await refreshTableCache();
+        await refreshViewCache();
+        await refreshFunctionCache();
         process.stdout.write(chalk.green(`schema is now "${plan.schema}"\n`));
         return;
       }
@@ -871,6 +927,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       label = newLabel;
       promptChar = isSuperuser(params.user) ? '#' : '>';
       await refreshTableCache();
+      await refreshViewCache();
+      await refreshFunctionCache();
       await refreshSchemaCache(); // 可能切到不同实例, schema 列表随之刷新 (SET SCHEMA 路径无需)
       process.stdout.write(
         chalk.green(
@@ -935,18 +993,58 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       }
     }
 
-    async function editAndRun(): Promise<void> {
+    /** 预填 initial 到临时文件, 交 $EDITOR, 存盘后逐句执行 (\e / \ef / \ev 共用) */
+    async function editTextAndRun(initial: string): Promise<void> {
       const editor = process.env.EDITOR || process.env.VISUAL || 'vi';
       const tmp = path.join(os.tmpdir(), `dmsql-edit-${process.pid}.sql`);
       // 与编辑器之间按当前终端编码对称 (gb18030 模式下写/读都用该编码)
-      fs.writeFileSync(tmp, encodeOut(buffer));
+      fs.writeFileSync(tmp, encodeOut(initial));
       spawnSync(editor, [tmp], { stdio: 'inherit' });
       const edited = decodeIn(fs.readFileSync(tmp));
       fs.unlinkSync(tmp);
-      buffer = '';
       for (const sql of splitStatements(edited)) {
         if (sql.trim()) await execSql(sql);
       }
+    }
+
+    async function editAndRun(): Promise<void> {
+      const initial = buffer;
+      buffer = '';
+      await editTextAndRun(initial);
+    }
+
+    /** 取单列源码文本 (\sf/\sv 的查询结果拼为一段) */
+    async function fetchSourceText(sql: string): Promise<string> {
+      await ensureOpen();
+      const result = await runStatement(conn, sql, [], undefined, true);
+      if (result.kind !== 'query') return '';
+      let text = '';
+      for await (const row of result.rows) text += String(Object.values(row)[0] ?? '');
+      return text;
+    }
+
+    /**
+     * \ef <func> / \ev <view>: 载入对象 DDL 到编辑器, 存盘后执行.
+     * 具名但对象不存在 → 报错 (对齐 psql, 避免手滑打错名字静默新建) ; 无参 → 给骨架模板.
+     */
+    async function editObject(kind: 'function' | 'view', arg?: string): Promise<void> {
+      const owner = (params.schema || params.user).toUpperCase();
+      if (!arg) {
+        // 无参: 骨架模板 (新建)
+        await editTextAndRun(buildEditTemplate(kind, owner, kind === 'view' ? 'NEW_VIEW' : 'NEW_FUNC', ''));
+        return;
+      }
+      const dot = arg.indexOf('.');
+      const oOwner = dot >= 0 ? arg.slice(0, dot) : owner;
+      const oName = dot >= 0 ? arg.slice(dot + 1) : arg;
+      const source = await fetchSourceText(
+        kind === 'view' ? showView(oOwner, oName) : showFunction(oOwner, oName)
+      );
+      if (!source.trim()) {
+        const what = kind === 'view' ? 'view' : 'function/procedure';
+        throw new Error(`${what} "${oOwner}.${oName}" not found`);
+      }
+      await editTextAndRun(buildEditTemplate(kind, oOwner, oName, source));
     }
 
     /** 启动: 先跑 .dmsqlrc (对齐 .psqlrc) , 再显示首个提示符 */

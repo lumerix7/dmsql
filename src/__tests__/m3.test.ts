@@ -40,6 +40,8 @@ describe('getCompletions', () => {
     keywords: SQL_KEYWORDS,
     metaCommands: META_COMMANDS,
     tables: ['USERS', 'ORDERS'],
+    views: ['V_ACTIVE', 'V_SUMMARY'],
+    functions: ['FN_AUDIT', 'SP_REFRESH'],
     schemas: ['SYSDBA', 'APP', 'OPS'],
     aliases: ['prod', 'local'],
   };
@@ -93,9 +95,36 @@ describe('getCompletions', () => {
     expect(token).toBe('us');
     expect(matches).toContain('USERS');
   });
-  it('\\sv 后补全表/视图名', () => {
-    const { matches } = getCompletions('\\sv ord', src);
+  it('\\dt 后补全表名 (非视图)', () => {
+    const { matches } = getCompletions('\\dt ord', src);
     expect(matches).toContain('ORDERS');
+    expect(getCompletions('\\dt v_', src).matches).not.toContain('V_ACTIVE');
+  });
+  it('\\dv / \\sv / \\ev 后补全视图名 (非表名)', () => {
+    expect(getCompletions('\\sv v_a', src).matches).toEqual(['V_ACTIVE']);
+    expect(getCompletions('\\ev v_s', src).matches).toEqual(['V_SUMMARY']);
+    expect(getCompletions('\\dv V_', src).matches).toEqual(['V_ACTIVE', 'V_SUMMARY']);
+    expect(getCompletions('\\sv ord', src).matches).not.toContain('ORDERS');
+  });
+  it('\\d <name> 同时补表名与视图名 (对齐 psql)', () => {
+    const { matches } = getCompletions('\\d ', src);
+    expect(matches).toEqual(expect.arrayContaining(['USERS', 'ORDERS', 'V_ACTIVE', 'V_SUMMARY']));
+  });
+  it('+/S 修饰变体也正确分流 (\\sv+ / \\sf+ / \\dv+ / \\d+ / \\dtS)', () => {
+    expect(getCompletions('\\sv+ v_a', src).matches).toEqual(['V_ACTIVE']); // 视图, 不是表/空
+    expect(getCompletions('\\sf+ fn', src).matches).toEqual(['FN_AUDIT']); // 函数
+    expect(getCompletions('\\dv+ V_', src).matches).toEqual(['V_ACTIVE', 'V_SUMMARY']); // 视图
+    expect(getCompletions('\\d+ ', src).matches).toEqual(
+      expect.arrayContaining(['USERS', 'V_ACTIVE'])
+    ); // 表+视图
+    expect(getCompletions('\\dtS ord', src).matches).toEqual(['ORDERS']); // 表
+  });
+  it('\\sf / \\ef / \\df 后补全函数/过程名 (非表名)', () => {
+    expect(getCompletions('\\sf fn', src).matches).toEqual(['FN_AUDIT']);
+    expect(getCompletions('\\ef sp', src).matches).toEqual(['SP_REFRESH']);
+    expect(getCompletions('\\df FN', src).matches).toEqual(['FN_AUDIT']);
+    // 函数类不补表名
+    expect(getCompletions('\\sf us', src).matches).not.toContain('USERS');
   });
 });
 

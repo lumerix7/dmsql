@@ -124,6 +124,7 @@ local=# \q
 
 特性: 多行累积 (`;` 结束) , Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) ,
 `~/.dmsql_history` 历史 (默认 500 条, `0`=不留历史, 对齐 psql `HISTSIZE`; `\set HISTSIZE` / `-v` / `history.size` 可调) , `\timing` / `\x` / `\pset` / `\c` / `\cservice` / `\i` / `\e`.
+`\ef [func]` / `\ev [view]` 在 `$EDITOR` 里编辑函数/视图 (载入现有 DDL, 无参给骨架模板) , 存盘后执行 (对齐 psql; 与只读的 `\sf`/`\sv` 成对) .
 通用元命令如 `\dservice` 可在 REPL 或 `-c` / `-f` 中使用.
 DM 特化内省: `\db[+]` 表空间 (`DBA_TABLESPACES`/`DBA_DATA_FILES`) , `\dp`/`\z [pat]` 对象权限 (`DBA_TAB_PRIVS`) , `\dconfig [pat]` 服务器参数 (`V$PARAMETER`) .
 DBA 排障: `\sessions[+]` 活动会话 (`V$SESSIONS`, `+` 附事务/登录/最近活动时间) , `\locks[+]` 锁与阻塞 (`V$LOCK`/`V$TRX`, 默认仅列争用锁滤掉读意向锁, `+` 显示全部并附表号/行号/线程) .

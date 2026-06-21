@@ -99,6 +99,29 @@ export function showFunction(owner: string, name: string): string {
   );
 }
 
+/**
+ * \ef / \ev: 由对象源码拼出可直接执行的 CREATE OR REPLACE DDL (供编辑器预填).
+ * source 非空 → 载入既有定义; source 为空 → 骨架模板 (仅用于无参新建;
+ * 具名但不存在的情况由调用方 editObject 提前拦截报错, 不会走到这里的骨架分支).
+ * - view: ALL_VIEWS.TEXT 仅是 SELECT 体, 包成 CREATE OR REPLACE VIEW ... AS, 以 ; 终止.
+ * - function: DM 的 \sf 已是完整 CREATE OR REPLACE FUNCTION/PROCEDURE, 仅追加独占行 / 终止 PL/SQL 块.
+ */
+export function buildEditTemplate(
+  kind: 'function' | 'view',
+  owner: string,
+  name: string,
+  source: string
+): string {
+  const o = owner.toUpperCase();
+  const n = name.toUpperCase();
+  const body = source.trim();
+  if (kind === 'view') {
+    return `CREATE OR REPLACE VIEW "${o}"."${n}" AS\n${body || 'SELECT 1 AS col FROM DUAL'};\n`;
+  }
+  if (body) return `${body}\n/\n`;
+  return `CREATE OR REPLACE FUNCTION "${o}"."${n}" RETURN INT AS\nBEGIN\n  RETURN 0;\nEND;\n/\n`;
+}
+
 /** \dv 视图 */
 export function listViews(p: Pattern): string {
   return (

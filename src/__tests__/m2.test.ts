@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Writable } from 'stream';
 import { runMeta, isMetaCommand } from '../meta/registry';
-import { parsePattern } from '../meta/catalog';
+import { parsePattern, buildEditTemplate } from '../meta/catalog';
 import { isClientCommand, runClientCommand } from '../meta/client';
 import { VarStore } from '../core/vars';
 import { extractItems } from '../runner';
@@ -126,12 +126,31 @@ describe('runMeta 分派', () => {
     expect(() => runMeta('\\x', ctx)).toThrow(/interactive-only/);
   });
   it('REPL 缓冲类命令在非交互下抛 interactive-only', () => {
-    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\w f', '\\s', '\\o', '\\watch', '\\i file.sql', '\\e', '\\a', '\\t', '\\f ,']) {
+    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\w f', '\\s', '\\o', '\\watch', '\\i file.sql', '\\e', '\\ef foo', '\\ev v', '\\a', '\\t', '\\f ,']) {
       expect(() => runMeta(c, ctx)).toThrow(/interactive-only/);
     }
   });
   it('未知命令抛错', () => {
     expect(() => runMeta('\\zzz', ctx)).toThrow(/unknown meta-command/);
+  });
+
+  describe('buildEditTemplate (\\ef/\\ev)', () => {
+    it('view: 包成 CREATE OR REPLACE VIEW ... AS, 以 ; 终止', () => {
+      const t = buildEditTemplate('view', 'sysdba', 'v_demo', 'SELECT 1 A FROM DUAL');
+      expect(t).toBe('CREATE OR REPLACE VIEW "SYSDBA"."V_DEMO" AS\nSELECT 1 A FROM DUAL;\n');
+    });
+    it('function: DM 源码已是完整 CREATE, 仅追加独占行 / 终止 PL/SQL 块', () => {
+      const src = 'CREATE OR REPLACE FUNCTION SYSDBA.FN(x INT) RETURN INT AS BEGIN RETURN x; END;';
+      expect(buildEditTemplate('function', 'sysdba', 'fn', src)).toBe(src + '\n/\n');
+    });
+    it('view 无源码 (不存在/无参): 给骨架 SELECT', () => {
+      expect(buildEditTemplate('view', 'APP', 'NEW_VIEW', '')).toContain('SELECT 1 AS col FROM DUAL');
+    });
+    it('function 无源码: 给骨架 CREATE OR REPLACE FUNCTION 模板', () => {
+      const t = buildEditTemplate('function', 'app', 'NEW_FUNC', '');
+      expect(t).toContain('CREATE OR REPLACE FUNCTION "APP"."NEW_FUNC"');
+      expect(t).toMatch(/\n\/\n$/);
+    });
   });
 
   it('\\ds 生成 ALL_SEQUENCES 查询', () => {

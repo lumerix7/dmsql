@@ -145,6 +145,8 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'i':
     case 'ir':
     case 'e':
+    case 'ef':
+    case 'ev':
     case 'g':
     case 'gx':
     case 'gset':
@@ -250,6 +252,8 @@ function helpText(): string {
     '  \\cservice <name>  reconnect using a configured service (dmsql-specific)',
     '  \\password [user]  change a user password (hidden input, ALTER USER)',
     '  \\e                edit in external editor then run',
+    '  \\ef [func]        edit a function/procedure in $EDITOR then run (no arg: skeleton)',
+    '  \\ev [view]        edit a view in $EDITOR then run (no arg: skeleton)',
     'Conditionals (scripts & REPL):',
     '  \\if EXPR / \\elif EXPR / \\else / \\endif   conditional blocks',
     '      EXPR true = on|true|1|yes (else false); :name vars interpolated first',
