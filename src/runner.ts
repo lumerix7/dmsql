@@ -22,6 +22,7 @@ import {
   parseEncodingArg,
   setOutputEncoding,
   getOutputEncoding,
+  decodeIn,
 } from './core/encoding';
 import { isClientCommand, runClientCommand } from './meta/client';
 import { describeQuery, isQueryToolCommand, parseQueryTool, runGset } from './meta/query-tools';
@@ -166,7 +167,7 @@ export async function run(opts: RunOptions): Promise<number> {
               );
             }
             const file = resolveIncludeFile(include.file, item.sourceFile, include.relative);
-            const nested = fs.readFileSync(file, 'utf8');
+            const nested = decodeIn(fs.readFileSync(file));
             const childItems = extractItems([{ text: nested, file }]).map((it) => ({ ...it, depth }));
             items.splice(i + 1, 0, ...childItems);
             continue;

@@ -17,6 +17,8 @@ import {
   DEFAULT_HIST_SIZE,
 } from '../core/vars';
 import { parsePrompt, isPromptCommand } from '../meta/prompt';
+import iconv from 'iconv-lite';
+import { setOutputEncoding, resetOutputEncoding } from '../core/encoding';
 import { CondStack, isConditional } from '../core/cond';
 import type { ConnectionParams, RenderOptions } from '../core/types';
 
@@ -718,6 +720,34 @@ describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', 
       expect(runStatementMock.mock.calls[0][1]).toBe('select 9 from dual');
     } finally {
       process.chdir(cwd);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('\\i: gb18030 编码的脚本文件按当前编码解码 (非交互输入端到端)', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dmsql-enc-'));
+    try {
+      const main = path.join(tmp, 'main.sql');
+      const child = path.join(tmp, 'child.sql');
+      // child 用 gb18030 字节保存 (中文字符串字面量) ; main 全 ASCII
+      fs.writeFileSync(child, iconv.encode("select '你好' as M from dual;\n", 'gb18030'));
+      fs.writeFileSync(main, '\\ir child.sql\n'); // \ir: 相对 main 所在目录解析
+      setOutputEncoding('gb18030');
+      runStatementMock.mockResolvedValueOnce({ kind: 'exec', rowsAffected: 0 });
+      const code = await run({
+        params: baseParams,
+        sources: [{ text: fs.readFileSync(main, 'utf8'), file: main }],
+        render: baseRender,
+        quiet: true,
+        verbose: false,
+        pager: false,
+        singleTransaction: false,
+      });
+      expect(code).toBe(0);
+      // \i child.sql 按 gb18030 解码 -> SQL 含正确的中文 (不是 utf8 误读的乱码)
+      expect(runStatementMock.mock.calls[0][1]).toBe("select '你好' as M from dual");
+    } finally {
+      resetOutputEncoding();
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

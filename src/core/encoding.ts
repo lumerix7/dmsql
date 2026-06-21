@@ -53,6 +53,15 @@ export function encodeOut(s: string): string | Buffer {
   return outputEncoding === 'utf8' ? s : iconv.encode(s, outputEncoding);
 }
 
+/**
+ * 按当前编码把输入字节 (脚本文件 / stdin 管道 / \i include) 解码为 string.
+ * 与输出同一编码 (终端/客户端编码对称) ; utf8 走 Node 默认. 仅用于非交互输入;
+ * REPL 交互输入受 Node readline 限制 (硬编码 utf8 + 需 TTY) , 不走此路.
+ */
+export function decodeIn(buf: Buffer): string {
+  return outputEncoding === 'utf8' ? buf.toString('utf8') : iconv.decode(buf, outputEncoding);
+}
+
 let hooked = false;
 
 /**

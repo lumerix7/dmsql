@@ -13,7 +13,7 @@ import { runRepl } from './repl/shell';
 import { promptPassword } from './util/prompt';
 import { lookupDmpass } from './util/dmpass';
 import { parseVarAssignment } from './core/vars';
-import { installOutputEncodingHook, setOutputEncoding } from './core/encoding';
+import { installOutputEncodingHook, setOutputEncoding, decodeIn } from './core/encoding';
 import { renderServices } from './config/service-display';
 import type { OutputFormat, RenderOptions } from './core/types';
 
@@ -36,7 +36,7 @@ async function readStdin(): Promise<string> {
   for await (const chunk of process.stdin) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return decodeIn(Buffer.concat(chunks));
 }
 
 const program = new Command();
@@ -317,11 +317,13 @@ Notes:
     if (opts.echoHidden && initialVars.ECHO_HIDDEN === undefined) initialVars.ECHO_HIDDEN = 'on';
 
     // 收集 SQL 来源: -c, -f, 否则非 TTY 时读 stdin
+    // -f/stdin 按启动编码 (DMSQL_ENCODING) 一次性解码; 脚本内运行时 \encoding 只影响其后的
+    // 输出与 \i include, 改不了已读完的 -f 主文件 (对齐 psql -f 按 client_encoding 启动值).
     const sources: SourceInput[] = [];
     for (const sql of opts.command as string[]) sources.push(sql);
     for (const file of opts.file as string[]) {
       try {
-        sources.push({ text: fs.readFileSync(file, 'utf8'), file });
+        sources.push({ text: decodeIn(fs.readFileSync(file)), file });
       } catch (error) {
         process.stderr.write(
           chalk.red(`error: cannot read file ${file}: ${error instanceof Error ? error.message : String(error)}\n`)

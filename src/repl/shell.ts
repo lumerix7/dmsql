@@ -43,6 +43,8 @@ import {
   parseEncodingArg,
   setOutputEncoding,
   getOutputEncoding,
+  decodeIn,
+  encodeOut,
 } from '../core/encoding';
 import { planConnect } from './connect-plan';
 import { shouldReusePassword } from './password-plan';
@@ -848,7 +850,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         );
       }
       const resolved = resolveScriptFile(stripScriptFileQuotes(file), currentScriptFile, relative);
-      const text = fs.readFileSync(resolved, 'utf8');
+      const text = decodeIn(fs.readFileSync(resolved));
       // 与非交互 -f 一致: 脚本里可混 SQL 与元命令 (含 \copy).
       // 默认出错继续 (对齐 psql ON_ERROR_STOP=off); 置 ON_ERROR_STOP 时首错即停.
       const prevScript = currentScriptFile;
@@ -897,9 +899,10 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     async function editAndRun(): Promise<void> {
       const editor = process.env.EDITOR || process.env.VISUAL || 'vi';
       const tmp = path.join(os.tmpdir(), `dmsql-edit-${process.pid}.sql`);
-      fs.writeFileSync(tmp, buffer);
+      // 与编辑器之间按当前终端编码对称 (gb18030 模式下写/读都用该编码)
+      fs.writeFileSync(tmp, encodeOut(buffer));
       spawnSync(editor, [tmp], { stdio: 'inherit' });
-      const edited = fs.readFileSync(tmp, 'utf8');
+      const edited = decodeIn(fs.readFileSync(tmp));
       fs.unlinkSync(tmp);
       buffer = '';
       for (const sql of splitStatements(edited)) {

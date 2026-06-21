@@ -6,6 +6,7 @@ import {
   setOutputEncoding,
   resetOutputEncoding,
   encodeOut,
+  decodeIn,
   DEFAULT_OUTPUT_ENCODING,
 } from '../core/encoding';
 
@@ -46,5 +47,13 @@ describe('core/encoding (\\encoding 输出字节编码)', () => {
     setOutputEncoding('gb18030');
     const buf = encodeOut('abc 123');
     expect(Buffer.from(buf as Buffer).toString('latin1')).toBe('abc 123');
+  });
+
+  it('decodeIn: utf8 默认; gb18030 字节解码回 string (非交互输入)', () => {
+    setOutputEncoding('utf8');
+    expect(decodeIn(Buffer.from('你好', 'utf8'))).toBe('你好');
+    setOutputEncoding('gb18030');
+    // '你好' 的 gb18030 字节 c4 e3 ba c3
+    expect(decodeIn(Buffer.from([0xc4, 0xe3, 0xba, 0xc3]))).toBe('你好');
   });
 });

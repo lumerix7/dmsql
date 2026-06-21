@@ -61,7 +61,7 @@ dmsql -c "select * from v\$version"     # 或: 转义 $
 > **DM 没有独立的 database**: DM 是 schema 级 (类 Oracle), 一个实例只有一个库. 故 psql 的 `-d`/`DBNAME` 概念在 dmsql 里归并为 **schema** -- 用 `--schema` (或位置参数). 为照顾 psql 习惯, `-d, --database` 仍可用, 但会告警并映射到 `--schema`.
 
 环境变量: `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMSCHEMA` (`DMDATABASE` 作为兼容回退映射到 schema).
-输出字节编码默认 `utf8` (适配 Linux/mac/现代终端) ; Windows 老 cmd (GBK 代码页) 可用 `DMSQL_ENCODING=gb18030` 启动预置 (gb18030 是 GBK 超集, 不丢字; 其他 iconv-lite 支持的编码也可) , 或在 REPL/脚本中用 `\encoding [enc]` 查看/切换.
+终端字节编码默认 `utf8` (适配 Linux/mac/现代终端) ; Windows 老 cmd (GBK 代码页) 可用 `DMSQL_ENCODING=gb18030` 启动预置 (gb18030 是 GBK 超集, 不丢字; 其他 iconv-lite 支持的编码也可) , 或用 `\encoding [enc]` 查看/切换. **输出**与**非交互输入** (`-f` 脚本 / stdin 管道 / `\i` include) 均按此编码 -- 即 GBK 保存的 `.sql` 脚本设 `DMSQL_ENCODING=gb18030` 后可直接 `-f` 跑. 注: REPL **交互**输入受 Node readline 限制仍按 UTF-8 (要在 GBK 终端交互敲中文 SQL, 请改用 UTF-8 终端, 或把脚本存成 `.sql` 用 `-f`).
 
 **密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 显式 `--service` 的配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
 
