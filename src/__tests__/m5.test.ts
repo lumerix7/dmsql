@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { run, extractItems } from '../runner';
+import { run, extractItems, numberSourceLines } from '../runner';
 import {
   VarStore,
   interpolate,
@@ -992,5 +992,23 @@ describe('脚本能力辅助函数', () => {
     expect(resolveHistSize('')).toBe(DEFAULT_HIST_SIZE);
     expect(resolveHistSize(undefined)).toBe(DEFAULT_HIST_SIZE);
     expect(resolveHistSize('  42  ')).toBe(42); // 两端空白容忍
+  });
+});
+
+describe('numberSourceLines (\\sf+ / \\sv+ 源码行号)', () => {
+  it('单行: 行号 1', () => {
+    expect(numberSourceLines('hello\n')).toBe('1  hello\n');
+  });
+  it('多行: 行号递增', () => {
+    expect(numberSourceLines('a\nb\nc\n')).toBe('1  a\n2  b\n3  c\n');
+  });
+  it('无尾换行也可', () => {
+    expect(numberSourceLines('x')).toBe('1  x\n');
+  });
+  it('10+ 行: 行号右对齐补齐位宽', () => {
+    const text = Array.from({ length: 11 }, (_, i) => `L${i}`).join('\n') + '\n';
+    const out = numberSourceLines(text).split('\n');
+    expect(out[0]).toBe(' 1  L0'); // 宽度 2, 个位数前补空格
+    expect(out[9]).toBe('10  L9');
   });
 });

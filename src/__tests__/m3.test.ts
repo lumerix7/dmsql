@@ -40,6 +40,7 @@ describe('getCompletions', () => {
     keywords: SQL_KEYWORDS,
     metaCommands: META_COMMANDS,
     tables: ['USERS', 'ORDERS'],
+    schemas: ['SYSDBA', 'APP', 'OPS'],
     aliases: ['prod', 'local'],
   };
   it('SQL 关键字补全', () => {
@@ -62,6 +63,13 @@ describe('getCompletions', () => {
   it('\\dservice 后补全 service 别名', () => {
     const { matches } = getCompletions('\\dservice lo', src);
     expect(matches).toEqual(['local']);
+  });
+  it('\\c <tgt> 补全 schema 名 (大小写不敏感前缀)', () => {
+    const r = getCompletions('\\c sy', src);
+    expect(r.token).toBe('sy');
+    expect(r.matches).toEqual(['SYSDBA']);
+    // 第二个参数 (user) 无候选, 不补
+    expect(getCompletions('\\c SYSDBA ap', src).matches).toEqual([]);
   });
   it('\\pset 补全 key', () => {
     const { matches, token } = getCompletions('\\pset for', src);

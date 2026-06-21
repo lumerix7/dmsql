@@ -27,6 +27,7 @@ export interface CompletionSources {
   keywords: string[];
   metaCommands: string[];
   tables: string[];
+  schemas: string[];
   aliases: string[];
 }
 
@@ -63,6 +64,11 @@ export function getCompletions(
     // "\cservice <service>" / "\dservice <service>": 补全 service 别名.
     if (parts.length > 1 && (cmd === '\\cservice' || cmd === '\\dservice')) {
       return { matches: filterPrefix(src.aliases, token), token };
+    }
+    // "\c <tgt>": 补全切换目标 (第一个参数, 即目标 schema 名; 后续 user/host/port 无候选不补)
+    if ((cmd === '\\c' || cmd === '\\connect') && parts.length === 2) {
+      const up = token.toUpperCase();
+      return { matches: src.schemas.filter((s) => s.toUpperCase().startsWith(up)), token };
     }
     // "\pset <key> [val]": 补全 key, 再补全该 key 的取值
     if (cmd === '\\pset' && parts.length === 2) {

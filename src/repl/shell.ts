@@ -151,6 +151,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let conn = new Connection(params);
   let opened = false;
   let tableCache: string[] = [];
+  let schemaCache: string[] = []; // \c <tgt> 补全用; ALL_USERS 实例级, 不随当前 schema 变
   const aliasList = deps.config.serviceNames();
 
   const refreshTableCache = async (): Promise<void> => {
@@ -173,6 +174,22 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     }
   };
 
+  const refreshSchemaCache = async (): Promise<void> => {
+    try {
+      const result = await runStatement(conn, 'SELECT USERNAME FROM ALL_USERS');
+      if (result.kind === 'query') {
+        const names: string[] = [];
+        for await (const row of result.rows) {
+          const v = row['USERNAME'];
+          if (typeof v === 'string') names.push(v);
+        }
+        schemaCache = names;
+      }
+    } catch {
+      schemaCache = [];
+    }
+  };
+
   const ensureOpen = async () => {
     if (!opened) {
       const opening = conn;
@@ -183,6 +200,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       }
       opened = true;
       await refreshTableCache();
+      await refreshSchemaCache();
     }
   };
 
@@ -190,6 +208,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     keywords: SQL_KEYWORDS,
     metaCommands: META_COMMANDS,
     tables: tableCache,
+    schemas: schemaCache,
     aliases: aliasList,
   });
 
@@ -852,6 +871,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       label = newLabel;
       promptChar = isSuperuser(params.user) ? '#' : '>';
       await refreshTableCache();
+      await refreshSchemaCache(); // 可能切到不同实例, schema 列表随之刷新 (SET SCHEMA 路径无需)
       process.stdout.write(
         chalk.green(
           `connected: ${params.user}@${params.host}:${params.port}` +

@@ -352,8 +352,8 @@ export async function writeSource(
   out.write(verbose ? numberSourceLines(text) : text + '\n');
 }
 
-/** \sf+ / \sv+: 给源码每行加左对齐行号 (对齐 psql 的带行号视图) */
-function numberSourceLines(text: string): string {
+/** \sf+ / \sv+: 给源码每行加行号 (行号右对齐补齐位宽, 对齐 psql 带行号视图) */
+export function numberSourceLines(text: string): string {
   const lines = text.replace(/\n$/, '').split('\n');
   const width = String(lines.length).length;
   return lines.map((l, i) => `${String(i + 1).padStart(width)}  ${l}`).join('\n') + '\n';

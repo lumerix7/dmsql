@@ -239,7 +239,7 @@ export function listParameters(p: Pattern): string {
 /** \dm 物化视图 (DM 映射 ALL_MVIEWS; verbose=\dm+ 附刷新方式/失效状态) */
 export function listMviews(p: Pattern, verbose = false): string {
   const extra = verbose
-    ? `, REFRESH_METHOD AS "Method", DECODE(STALENESS, NULL, '', STALENESS) AS "Staleness"`
+    ? `, REFRESH_METHOD AS "Method", STALENESS AS "Staleness"`
     : '';
   return (
     `SELECT OWNER AS "Schema", MVIEW_NAME AS "Name", REFRESH_MODE AS "Refresh"${extra} ` +
