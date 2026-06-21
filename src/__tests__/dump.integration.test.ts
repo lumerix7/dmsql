@@ -110,7 +110,6 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
       defaultSchema: SRC,
       verbose: false,
       version: 'test',
-      generatedAt: 'it',
     };
   }, 60000);
 

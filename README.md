@@ -272,9 +272,10 @@ dmsql  --service dev -f backup.sql          # 回放 (无 dmrestore)
 - 对象选择 `-n`/`-N`/`-t`/`-T` (均可重复, 通配; `-t` 支持 `owner.name`); 内容 `--schema-only`/`--data-only`/`-c|--clean`(+`--if-exists`)/`--if-not-exists`/`--owner`/`--target-schema`; 输出 `-f`/`-F plain`/`-v`. 完整清单: `dmdump -?`.
 - **owner**: 默认去掉 owner 限定 (利于迁移, 对齐 `pg_dump --no-owner` 精神); 用 `--owner` 保留 `"OWNER"."TABLE"`.
 - **dump 默认可配**: config.yaml 顶层 `dump:` (全局) 或 `services.<name>.dump:` (per-service 覆盖) 可设 `owner`/`clean`/`ifExists`/`ifNotExists`/`targetSchema` 默认; 优先级 **CLI flag > service.dump > 全局 dump > 内置默认**, 本次想关掉用 `--no-clean`/`--no-owner`/`--no-if-exists`/`--no-if-not-exists`. 对象选择与 schema-only/data-only 仍每次指定 (对齐 pg_dump).
-- 字面量按列类型精确转义 (数值不加引号 / 字符引号 / `TO_DATE`·`TO_TIMESTAMP` / `HEXTORAW`); 脚本头 `\set ON_ERROR_STOP on`.
+- 字面量按列类型精确转义 (数值不加引号 / 字符引号 / `TO_DATE`·`TO_TIMESTAMP` / `HEXTORAW`).
+- 脚本头**仅注释 + 可选 `SET SCHEMA`** (无 `\set`/无时间戳 → 纯 SQL 最可移植, 同输入同输出便于 diff); 回放要"遇错即停"加 `dmsql -v ON_ERROR_STOP=on -f`.
 - 注意 **DM 的 DDL 自动提交**: 含 DDL 的回放无法整体回滚; 仅 `--data-only` 进已存在的表才能配 `dmsql -1` 原子.
-- 整 schema 导出: 序列 + 表按 FK 依赖**拓扑排序** (父表先建先灌, 自动). 索引、视图/过程、大表 CSV 路见 [设计文档](docs/design/06-logical-dump.md).
+- 整 schema 导出: 序列 + 表按 FK 依赖**拓扑排序** (父表先建先灌, 自动). 索引, 视图/过程, 大表 CSV 路见 [设计文档](docs/design/06-logical-dump.md).
 
 ## 单事务 -1 (M4)
 

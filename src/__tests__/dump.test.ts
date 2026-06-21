@@ -87,7 +87,6 @@ function baseOpts(over: Partial<DumpOptions>): DumpOptions {
     defaultSchema: 'APP',
     verbose: false,
     version: '0.0.0',
-    generatedAt: 'now',
     ...over,
   };
 }

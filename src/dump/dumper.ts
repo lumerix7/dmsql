@@ -43,8 +43,6 @@ export interface DumpOptions {
   verbose: boolean;
   /** 客户端版本号 (写入脚本头注释) */
   version: string;
-  /** 生成时间戳 (写入脚本头注释) ; 调用方传入, 便于测试可控 */
-  generatedAt: string;
 }
 
 interface TableRef {
@@ -170,15 +168,16 @@ export async function dump(
   return 0;
 }
 
-/** 脚本头: ON_ERROR_STOP (必须最前) + 注释 + 可选 SET SCHEMA */
+/**
+ * 脚本头: 注释 + 可选 SET SCHEMA. 不写 `\set ON_ERROR_STOP`/时间戳:
+ * - 不写 `\set`: 那是 dmsql 专属元命令, disql 等其它 DM 客户端回放会报错; 默认产纯 SQL 最可移植.
+ *   需"遇错即停"时回放端加 `dmsql -v ON_ERROR_STOP=on -f`. 去掉后无元命令 flush 缓冲,
+ *   前导注释会附着到下一条真实 SQL (DM 容忍前导注释) , 不会被当空语句报错.
+ * - 不写时间戳: 同输入 → 同输出, 便于 diff / 进版本库.
+ * 注: 回放含 DDL 时无法整体回滚 (DM DDL 自动提交) .
+ */
 function writeHeader(out: NodeJS.WritableStream, opts: DumpOptions): void {
-  // ON_ERROR_STOP 必须在最前: runner 遇元命令 (\set) 会 flush 累积的 SQL 缓冲;
-  // 若元命令前是纯注释块, 该块会被当成空语句发给 DB 而解析报错. 把 \set 放第一行,
-  // 此时缓冲为空, flush 无害; 后续注释会附着到下一条真实 SQL (DM 容忍前导注释) .
-  // 回放含 DDL 时无法整体回滚 (DM DDL 自动提交) ; 首错即停, 便于定位.
-  out.write('\\set ON_ERROR_STOP on\n');
   out.write(`-- dmdump ${opts.version} logical dump\n`);
-  out.write(`-- generated at ${opts.generatedAt}\n`);
   const mode = opts.dataOnly ? 'data only' : opts.schemaOnly ? 'schema only' : 'schema + data';
   // 注释里不用 ';' (规避 splitter 边界歧义) , 用 '|' 分隔
   out.write(`-- mode: ${mode} | owner-qualified: ${opts.noOwner ? 'no' : 'yes'}\n`);

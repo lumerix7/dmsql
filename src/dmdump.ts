@@ -276,7 +276,6 @@ Environment:
       defaultSchema,
       verbose: Boolean(opts.verbose),
       version: VERSION,
-      generatedAt: new Date().toISOString(),
     };
 
     // 输出流: -f 落盘, 否则 stdout
