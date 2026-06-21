@@ -107,4 +107,4 @@ JSON (`config.json`) :
 ## 不支持 / 留待将来
 
 - 项目级配置文件向上查找 (不做) .
-- `.dmsqlrc` 启动脚本 (对齐 `.psqlrc`, 当前不读取) .
+- `.dmsqlrc` 启动脚本 (对齐 `.psqlrc`; REPL 启动时读取 `~/.dmsqlrc` 或 `$DMSQLRC`) .

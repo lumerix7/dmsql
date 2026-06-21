@@ -236,6 +236,20 @@ export function listParameters(p: Pattern): string {
   );
 }
 
+/**
+ * \encoding 信息: 客户端输出编码 (dmsql 写 stdout 的字节编码, 运行时可切) +
+ * 库字符集 (查 SF_GET_UNICODE_FLAG: 0=GB18030, 1=UTF-8, 2=EUC-KR) .
+ */
+export function encodingInfo(clientEnc: string): string {
+  return (
+    `SELECT '${clientEnc.replace(/'/g, "''")}' AS "Client output encoding", ` +
+    `CASE SF_GET_UNICODE_FLAG() ` +
+    `WHEN 0 THEN 'GB18030' WHEN 1 THEN 'UTF-8' WHEN 2 THEN 'EUC-KR' ` +
+    `ELSE 'unknown(' || SF_GET_UNICODE_FLAG() || ')' END AS "Database charset" ` +
+    `FROM DUAL`
+  );
+}
+
 /** \d <table> 检查约束区块: 约束名 + 条件 (DM 不为 NOT NULL 自动生成 check, 故无需过滤) */
 export function describeChecks(owner: string, name: string): string {
   return (

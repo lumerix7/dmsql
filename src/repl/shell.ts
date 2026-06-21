@@ -37,12 +37,19 @@ import {
 import { CondStack, isConditional } from '../core/cond';
 import { isClientCommand, runClientCommand } from '../meta/client';
 import { parsePrompt } from '../meta/prompt';
+import { encodingInfo } from '../meta/catalog';
+import {
+  isEncodingCommand,
+  parseEncodingArg,
+  setOutputEncoding,
+  getOutputEncoding,
+} from '../core/encoding';
 import { planConnect } from './connect-plan';
 import { shouldReusePassword } from './password-plan';
 import { renderServices } from '../config/service-display';
 import { lookupDmpass } from '../util/dmpass';
 import { passwordPrompt } from '../util/prompt';
-import { applyPset } from './pset';
+import { applyPset, describePset } from './pset';
 import {
   SQL_KEYWORDS,
   META_COMMANDS,
@@ -210,6 +217,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     completer: makeReadlineCompleter(getSources),
     historySize: NODE_HISTORY_NEUTRALIZER,
   });
+  readline.emitKeypressEvents(process.stdin, rl);
   loadHistory(rl, vars);
   rl.pause(); // 暂停直到 .dmsqlrc 跑完, 再显示首个提示符
 
@@ -222,6 +230,15 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     rl.setPrompt(promptFor(params.schema || label, buffer.length > 0, promptChar));
 
   return await new Promise<number>((resolve) => {
+    const onKeypress = (_str: string, key: readline.Key): void => {
+      if (key.ctrl && key.name === 'd' && !(rl as { closed?: boolean }).closed) {
+        buffer = '';
+        clearReadlineInput(rl);
+        rl.close();
+      }
+    };
+    process.stdin.on('keypress', onKeypress);
+
     rl.on('line', async (line) => {
       if (watching) return; // \watch 期间忽略输入行 (仅 Ctrl-C 经 rl 'SIGINT' 生效); 也不裁剪历史
       rl.pause();
@@ -245,6 +262,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     });
 
     rl.on('close', async () => {
+      process.stdin.removeListener('keypress', onKeypress);
       saveHistory(rl, vars);
       if (queryOut) await queryOut.close();
       await conn.close();
@@ -259,6 +277,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         return;
       }
       buffer = '';
+      clearReadlineInput(rl);
       process.stdout.write('^C\n');
       setPrompt();
       rl.prompt();
@@ -371,6 +390,20 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       if (isEnvCommand(input)) {
         const { message } = applyEnvCommand(input, vars);
         process.stdout.write(chalk.gray(message + '\n'));
+        return false;
+      }
+      // \encoding [name]: 切输出字节编码 (有参纯本地) ; 无参查库 charset 后显示
+      if (isEncodingCommand(input)) {
+        const name = parseEncodingArg(input);
+        if (name) {
+          setOutputEncoding(name);
+          process.stdout.write(chalk.gray(`Output encoding: ${getOutputEncoding()}\n`));
+        } else {
+          await ensureOpen();
+          const result = await runStatement(conn, encodingInfo(getOutputEncoding()));
+          const rr: RenderOptions = qout() !== process.stdout ? { ...render, color: false } : render;
+          if (result.kind === 'query') await paged((o) => renderResult(result, rr, o), qout());
+        }
         return false;
       }
 
@@ -545,10 +578,22 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           // \x [on|off]  或  \pset key [val]
           const key = cmd === 'x' ? 'expanded' : parts[1] ?? '';
           const val = cmd === 'x' ? parts[1] : parts[2];
+          if (cmd === 'pset' && !key) {
+            process.stdout.write(chalk.gray(describePset(render, undefined, pagerOn) + '\n'));
+            return false;
+          }
           // pager 不是 RenderOption, REPL 本地状态, 单独处理 (对齐 psql \pset pager)
           if (key.toLowerCase() === 'pager') {
             pagerOn = val === undefined ? !pagerOn : /^(on|true|1|yes)$/i.test(val);
-            process.stdout.write(chalk.gray(`pager: ${pagerOn ? 'on' : 'off'}\n`));
+            process.stdout.write(chalk.gray(describePset(render, 'pager', pagerOn) + '\n'));
+            return false;
+          }
+          if (
+            cmd === 'pset' &&
+            val === undefined &&
+            !['expanded', 'x', 'tuples_only', 't'].includes(key.toLowerCase())
+          ) {
+            process.stdout.write(chalk.gray(describePset(render, key) + '\n'));
             return false;
           }
           const r = applyPset(render, key, val);
@@ -894,6 +939,12 @@ function isSuperuser(user: string): boolean {
 
 function promptFor(label: string, continuation: boolean, char: '>' | '#'): string {
   return `${label}${continuation ? '-' : '='}${char} `;
+}
+
+function clearReadlineInput(rl: readline.Interface): void {
+  const mutable = rl as readline.Interface & { line?: string; cursor?: number };
+  mutable.line = '';
+  mutable.cursor = 0;
 }
 
 function stripScriptFileQuotes(file: string): string {

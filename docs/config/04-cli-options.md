@@ -30,6 +30,9 @@ dmsql myschema SYSDBA     # 等价 --schema myschema -U SYSDBA
 schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位置参数 >
 显式 `--service` 选择的配置文件 service > `DM*` 环境变量 > 内置默认 (各字段独立解析). `-U` flag 同理优先于位置参数.
 
+输出字节编码默认 `gb18030`; 可用 `DMSQL_ENCODING=<enc>` 启动预置 (如 `gb18030` 或 `utf8`; 其他
+iconv-lite 支持的编码也可) , 或在 REPL/脚本中用 `\encoding [enc]` 查看/切换.
+
 
 ## 执行
 
@@ -84,7 +87,7 @@ schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位
 
 | key           | 取值                                 | 默认      | 说明 |
 |---------------|--------------------------------------|-----------|------|
-| `format`      | `aligned\|force-aligned\|wrapped\|unaligned\|csv\|tsv\|json` | `aligned` | 输出格式 (`tsv`/`json` 为本工具扩展); 终端显示下 `aligned` 超宽会自动改用 wrapped 换行, `force-aligned` 禁用该 fallback |
+| `format`      | `aligned\|force-aligned\|wrapped\|unaligned\|csv\|tsv\|json` | `aligned` | 输出格式 (`tsv`/`json` 为本工具扩展); 终端显示下 `aligned` 超宽会自动改用 wrapped 换行, 列数太多导致 wrapped 最小宽度仍超标时自动改用 expanded; `force-aligned` 禁用该 fallback |
 | `columns`     | 非负整数                             | `0` (自动) | `wrapped` / `aligned` 自动换行目标宽度; `0`=终端宽 (非 TTY 回退 80) |
 | `null`        | 任意串                               | 空        | NULL 显示串 |
 | `fieldsep`    | 任意串                               | `|`       | 非对齐字段分隔符 |

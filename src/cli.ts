@@ -13,6 +13,7 @@ import { runRepl } from './repl/shell';
 import { promptPassword } from './util/prompt';
 import { lookupDmpass } from './util/dmpass';
 import { parseVarAssignment } from './core/vars';
+import { installOutputEncodingHook, setOutputEncoding } from './core/encoding';
 import { renderServices } from './config/service-display';
 import type { OutputFormat, RenderOptions } from './core/types';
 
@@ -186,7 +187,7 @@ program
 Print options (-P key=val, repeatable; or \\pset key val in REPL):
   format       aligned | force-aligned | wrapped | unaligned | csv | tsv | json
                default aligned
-               aligned auto-wraps on terminal when wider than target width
+               aligned auto-wraps on terminal when wider than target width; many-column tables may switch to expanded
                force-aligned keeps the original aligned table without fallback
   columns      <int>   target width for wrapped/auto-wrap (0 = terminal width / 80)
   null         <str>   text shown for NULL (default empty)
@@ -206,6 +207,7 @@ Control variables (set with -v/--set or \\set in REPL; affect execution):
 Environment:
   DMHOST DMPORT DMUSER DMPASSWORD DMSCHEMA   connection defaults (psql PG* analogs)
   DMDATABASE          compat fallback, mapped to schema (DM has no separate database)
+  DMSQL_ENCODING      output byte encoding (default gb18030; e.g. gb18030 or utf8)
   DMPASSFILE          password file path (default ~/.dmpass)
   DMSQLRC             REPL startup script path (default ~/.dmsqlrc)
   EDITOR / VISUAL     editor launched by \\e
@@ -224,6 +226,19 @@ Notes:
 `
   )
   .action(async (schemaArg, username, opts) => {
+    // 输出字节编码: 默认 gb18030; DMSQL_ENCODING 可启动预置.
+    installOutputEncodingHook();
+    if (process.env.DMSQL_ENCODING) {
+      try {
+        setOutputEncoding(process.env.DMSQL_ENCODING);
+      } catch (error) {
+        process.stderr.write(
+          chalk.red(`error: ${error instanceof Error ? error.message : String(error)}\n`)
+        );
+        process.exit(1);
+      }
+    }
+
     const config = new ConfigManager();
     await config.load();
 

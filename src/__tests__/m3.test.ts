@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { splitWithRemainder } from '../core/sql-splitter';
 import { getCompletions, SQL_KEYWORDS, META_COMMANDS } from '../repl/completer';
-import { applyPset } from '../repl/pset';
+import { applyPset, describePset } from '../repl/pset';
 import { planConnect } from '../repl/connect-plan';
 import { shouldReusePassword } from '../repl/password-plan';
 import type { ConnectionParams, RenderOptions } from '../core/types';
@@ -135,21 +135,36 @@ describe('applyPset', () => {
     expect(() => applyPset(baseRender, 'border', '9')).toThrow();
   });
   it('null 串', () => {
-    expect(applyPset(baseRender, 'null', 'NULL').render.nullStr).toBe('NULL');
+    const result = applyPset(baseRender, 'null', 'NULL');
+    expect(result.render.nullStr).toBe('NULL');
+    expect(result.message).toBe('Null display is "NULL".');
   });
   it('expanded auto: 置 expandedAuto, 清 expanded', () => {
-    const r = applyPset({ ...baseRender, expanded: true }, 'x', 'auto').render;
-    expect(r.expandedAuto).toBe(true);
-    expect(r.expanded).toBe(false);
+    const result = applyPset({ ...baseRender, expanded: true }, 'x', 'auto');
+    expect(result.render.expandedAuto).toBe(true);
+    expect(result.render.expanded).toBe(false);
+    expect(result.message).toBe('Expanded display is used automatically.');
   });
   it('expanded on/off 清除 auto', () => {
-    const r = applyPset({ ...baseRender, expandedAuto: true }, 'x', 'on').render;
-    expect(r.expanded).toBe(true);
-    expect(r.expandedAuto).toBe(false);
+    const result = applyPset({ ...baseRender, expandedAuto: true }, 'x', 'on');
+    expect(result.render.expanded).toBe(true);
+    expect(result.render.expandedAuto).toBe(false);
+    expect(result.message).toBe('Expanded display is on.');
   });
   it('columns 校验', () => {
-    expect(applyPset(baseRender, 'columns', '80').render.columns).toBe(80);
+    const result = applyPset(baseRender, 'columns', '80');
+    expect(result.render.columns).toBe(80);
+    expect(result.message).toBe('Target width is 80.');
     expect(() => applyPset(baseRender, 'columns', '-1')).toThrow();
+  });
+
+  it('describePset 显示当前输出参数', () => {
+    const render = applyPset(baseRender, 'columns', '120').render;
+    expect(describePset(render, 'columns')).toBe('Target width is 120.');
+    expect(describePset(baseRender, 'columns')).toBe('Target width is unset.');
+    expect(describePset(baseRender, 'format')).toBe('Output format is aligned.');
+    expect(describePset(render, undefined, false)).toContain('format                   aligned');
+    expect(describePset(render, undefined, false)).toContain('pager                    0');
   });
 });
 

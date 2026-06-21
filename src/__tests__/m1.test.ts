@@ -240,6 +240,16 @@ describe('render aligned', () => {
     expect(text).not.toContain('...');
   });
 
+  it('aligned 列数过多导致 wrapped 最小宽度也超标时自动改用 expanded', async () => {
+    const c: ColumnMeta[] = Array.from({ length: 12 }, (_, i) => ({ name: `C${i + 1}` }));
+    const row = Object.fromEntries(c.map((col) => [col.name, 'x']));
+    const text = await capture((out) =>
+      renderAligned(c, gen([row]), { ...baseOpts, columns: 30 }, out)
+    );
+    expect(text).toContain('[ RECORD 1 ]');
+    expect(text).toContain('C12');
+  });
+
   it('force-aligned 超过目标宽度时不 fallback', async () => {
     const c: ColumnMeta[] = [{ name: 'V' }];
     const text = await capture((out) =>

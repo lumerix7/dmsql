@@ -61,6 +61,7 @@ dmsql -c "select * from v\$version"     # 或: 转义 $
 > **DM 没有独立的 database**: DM 是 schema 级 (类 Oracle), 一个实例只有一个库. 故 psql 的 `-d`/`DBNAME` 概念在 dmsql 里归并为 **schema** -- 用 `--schema` (或位置参数). 为照顾 psql 习惯, `-d, --database` 仍可用, 但会告警并映射到 `--schema`.
 
 环境变量: `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMSCHEMA` (`DMDATABASE` 作为兼容回退映射到 schema).
+输出字节编码默认 `gb18030`; 可用 `DMSQL_ENCODING=<enc>` 启动预置 (如 `gb18030` 或 `utf8`; 其他 iconv-lite 支持的编码也可) , 或在 REPL/脚本中用 `\encoding [enc]` 查看/切换.
 
 **密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 显式 `--service` 的配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
 
@@ -68,7 +69,7 @@ dmsql -c "select * from v\$version"     # 或: 转义 $
 通配, `\:` `\\` 转义, `#` 注释. 文件须 `chmod 600` (否则被忽略) . 可用 `DMPASSFILE` 改路径.
 
 配置文件: 仅全局 `~/.config/dmsql/config.{yaml,yml,json}` (**优先 YAML**, `install.sh` 默认生成
-`config.yaml`; 对齐 psql 的全局 `pg_service.conf`, 不做项目级向上查找) . service 只在 `--service <name>` 或 REPL `\cservice <name>` 显式选择时使用; 按项目覆盖也可用 `DM*` 环境变量 / direnv. `.dmsqlrc` 留待将来做 `.psqlrc` 式启动脚本, 当前不读取.
+`config.yaml`; 对齐 psql 的全局 `pg_service.conf`, 不做项目级向上查找) . service 只在 `--service <name>` 或 REPL `\cservice <name>` 显式选择时使用; 按项目覆盖也可用 `DM*` 环境变量 / direnv. REPL 启动脚本读取 `~/.dmsqlrc` 或 `$DMSQLRC`.
 
 **支持的参数** (命名对齐 libpq/psql) : `services.<name>` 下的 `host` / `port` / `user` / `password`(可选, 建议改用 DMPASSWORD 或 .dmpass) /
 `schema`(可选, 要连接的 schema; DM 无 `dbname` 字段). YAML 示例 (见 `config.example.yaml`) :
@@ -205,7 +206,7 @@ dmsql -c 'select ...' -P expanded=auto                  # 表宽超终端时自�
 ```
 
 优先级: `-P format=...` > `--csv` > `-A` > 默认 `aligned`.
-终端显示时, 默认 `aligned` 若自然宽度超过目标宽度, 会自动改用 wrapped 换行显示完整内容; `-o`/管道默认不改写, 可显式 `-P columns=N` 触发换行.
+终端显示时, 默认 `aligned` 若自然宽度超过目标宽度, 会自动改用 wrapped 换行显示完整内容; 列数太多导致 wrapped 最小宽度仍超标时自动改用 expanded. `-o`/管道默认不改写, 可显式 `-P columns=N` 触发换行.
 要禁用这个 fallback, 使用 `-P format=force-aligned`.
 
 表格边框/线条 (默认与 psql 一致) :

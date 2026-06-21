@@ -16,6 +16,13 @@ import { createPager } from './render/pager';
 import { isMetaCommand, runMeta } from './meta/registry';
 import { renderDescribe } from './meta/describe';
 import { isCopyCommand, parseCopy, runCopy } from './meta/copy';
+import { encodingInfo } from './meta/catalog';
+import {
+  isEncodingCommand,
+  parseEncodingArg,
+  setOutputEncoding,
+  getOutputEncoding,
+} from './core/encoding';
 import { isClientCommand, runClientCommand } from './meta/client';
 import { describeQuery, isQueryToolCommand, parseQueryTool, runGset } from './meta/query-tools';
 import { CondStack, isConditional } from './core/cond';
@@ -185,6 +192,19 @@ export async function run(opts: RunOptions): Promise<number> {
           // \! \cd \echo \qecho: 客户端侧, 不送 DB
           if (isClientCommand(text)) {
             runClientCommand(text, out, vars);
+            continue;
+          }
+          // \encoding [name]: 切输出字节编码 (有参纯本地, 不建连) ; 无参查库 charset 后显示
+          if (isEncodingCommand(text)) {
+            const name = parseEncodingArg(text);
+            if (name) {
+              setOutputEncoding(name);
+              if (!opts.quiet) process.stderr.write(chalk.gray(`Output encoding: ${getOutputEncoding()}\n`));
+            } else {
+              await ensureOpen();
+              const result = await runStatement(conn, encodingInfo(getOutputEncoding()), [], undefined, autoCommit);
+              if (result.kind === 'query') await renderResult(result, opts.render, out);
+            }
             continue;
           }
           const r = runMeta(text, { params: opts.params, config: opts.config });

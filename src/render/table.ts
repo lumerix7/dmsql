@@ -76,6 +76,9 @@ export async function renderAligned(
   });
 
   if (opts.format === 'aligned' && shouldAutoWrap(widths, opts, opts.border, out)) {
+    if (minimumWrappedWidth(widths.length, opts.border) > targetWidth(opts)) {
+      return renderExpanded(columns, rowsFromMatrix(colNames, matrix), opts, out);
+    }
     return renderWrapped(columns, rowsFromMatrix(colNames, matrix), opts, out);
   }
 
@@ -419,6 +422,12 @@ function tableWidth(widths: number[], border: 0 | 1 | 2): number {
   const sepWidth = border === 0 ? 1 : 3;
   const frame = border === 2 ? 4 : 0;
   return widths.reduce((a, w) => a + w, 0) + Math.max(0, widths.length - 1) * sepWidth + frame;
+}
+
+function minimumWrappedWidth(columnCount: number, border: 0 | 1 | 2): number {
+  const sepWidth = border === 0 ? 1 : 3;
+  const frame = border === 2 ? 4 : 0;
+  return columnCount * 3 + Math.max(0, columnCount - 1) * sepWidth + frame;
 }
 
 function targetWidth(opts: RenderOptions): number {
