@@ -59,4 +59,4 @@
 - [x] 小功能打磨: Tab 补全 (`\pset` 键/值, `\x` 值, `\d*`/`\sv`/`\sf` 后补表名) ; `\x auto` (超宽自动转扩展) ; `\copy` 支持 `null`/`delimiter` ; `\password` (隐藏输入改密, 不进历史)
 - [x] `-l`/`--list` 列 schema 后退出 (等价 `\dn`, 尊重输出格式) ; `--list-services` 列配置 service 后退出 (不连库, dmsql 特有)
 - [x] 取数类型修复: BIGINT (JS `bigint` → 十进制串, 不再 "Do not know how to serialize a BigInt") ; CLOB 普通 select 显示全文 (不再 `[object Object]`) ; BLOB → `0x` 十六进制; 高精度 NUMBER 不再被 double 截断 (全局 `fetchAsString=[CLOB,NUMBER]` + `fetchAsBuffer=[BLOB]` + `cellToString` 健壮化)
-- [x] `\c` 增强 (对齐 psql) : `\c [schema [user [host [port]]]]` -- 用户/主机不变仅 `SET SCHEMA`; 改用户/主机→重连 (密码: 复用/.dmpass/隐藏提示) ; 决策抽成纯函数 `repl/connect-plan.ts` (可测) . 切 service 独立成 `\cs <service>` (psql `\C` 已用作设标题) , 修掉"非 service 名报错 / service 无密码即失败"
+- [x] `\c` 增强 (对齐 psql) : `\c [schema [user [host [port]]]]` -- 用户/主机不变仅 `SET SCHEMA`; 改用户/主机→重连 (密码: 同 host/port/user 复用/.dmpass/隐藏提示) ; 决策抽成纯函数 `repl/connect-plan.ts` (可测) . 切 service 独立成 `\cservice <service>`, `\dservice [service]` 查看 service 详情, 修掉"非 service 名报错 / service 无密码即失败"

@@ -56,27 +56,24 @@ dmsql -c "select * from v\$version"     # 或: 转义 $
 
 ## 连接配置
 
-连接参数优先级 (高 → 低, 与 psql/libpq 一致): CLI flag (`-h`/`-p`/`-U`/`--schema`) > 配置文件 service (`-C` 选中的或 `defaultService`) > `DM*` 环境变量 > 内置默认. 配置文件覆盖环境变量, 命令行覆盖一切; 各字段独立解析.
+连接参数优先级 (高 → 低, 与 psql/libpq 一致): CLI flag (`-h`/`-p`/`-U`/`--schema`) > 显式选择的配置文件 service (`-C`) > `DM*` 环境变量 > 内置默认. 不带 `-C` 时不读取 `services`; 各字段独立解析.
 
 > **DM 没有独立的 database**: DM 是 schema 级 (类 Oracle), 一个实例只有一个库. 故 psql 的 `-d`/`DBNAME` 概念在 dmsql 里归并为 **schema** -- 用 `--schema` (或位置参数). 为照顾 psql 习惯, `-d, --database` 仍可用, 但会告警并映射到 `--schema`.
 
 环境变量: `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMSCHEMA` (`DMDATABASE` 作为兼容回退映射到 schema).
 
-**密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
+**密码 (对齐 psql) **: 不接受命令行明文密码. 解析顺序: `-W` 强制提示 > 显式 `-C` service 的配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` 文件 > (TTY 下) 提示输入; `-w` 表示从不提示.
 
 `~/.dmpass` (仿 psql `.pgpass`, 按 DM 去掉 database 段) : 每行 `host:port:user:password` (DM 无独立 database, 密码按用户认证, 与 schema 无关), 字段可用 `*`
 通配, `\:` `\\` 转义, `#` 注释. 文件须 `chmod 600` (否则被忽略) . 可用 `DMPASSFILE` 改路径.
 
 配置文件: 仅全局 `~/.config/dmsql/config.{yaml,yml,json}` (**优先 YAML**, `install.sh` 默认生成
-`config.yaml`; 对齐 psql 的全局 `pg_service.conf`, 不做项目级向上查找) . 按项目覆盖请用 `-C`
-service / `DM*` 环境变量 / direnv. `.dmsqlrc` 留待将来做 `.psqlrc` 式启动脚本, 当前不读取.
+`config.yaml`; 对齐 psql 的全局 `pg_service.conf`, 不做项目级向上查找) . service 只在 `-C <name>` 或 REPL `\cservice <name>` 显式选择时使用; 按项目覆盖也可用 `DM*` 环境变量 / direnv. `.dmsqlrc` 留待将来做 `.psqlrc` 式启动脚本, 当前不读取.
 
-**支持的参数** (命名对齐 libpq/psql) : `defaultService` (不带 `-C` 时使用的 service 名) +
-`services.<name>` 下的 `host` / `port` / `user` / `password`(可选, 建议改用 DMPASSWORD 或 .dmpass) /
+**支持的参数** (命名对齐 libpq/psql) : `services.<name>` 下的 `host` / `port` / `user` / `password`(可选, 建议改用 DMPASSWORD 或 .dmpass) /
 `schema`(可选, 要连接的 schema; DM 无 `dbname` 字段). YAML 示例 (见 `config.example.yaml`) :
 
 ```yaml
-defaultService: local       # 对齐 PG pg_service.conf 的 service 概念
 services:
   local:
     host: 127.0.0.1
@@ -99,16 +96,19 @@ local=# select 1,           -- 多行: 未遇 ; 显示续行提示
 local-#        2;
 local=# \dt                 -- 元命令
 local=# \x on               -- 扩展显示; \timing on 显示耗时
-local=# \c sys              -- 切 schema(SET SCHEMA, 不重连); \cs prod 切 service(重连)
+local=# \c sys              -- 切 schema(SET SCHEMA, 不重连)
+local=# \cservice prod      -- 按配置 service 重连
+local=# \dservice           -- 查看配置 service 详情
 local=# \q
 ```
 
 提示符末尾 `#` 表示超管 (SYSDBA), 普通用户为 `>` (对齐 psql) . REPL 启动即建连, 连不上直接报错退出.
 `\password [user]` 交互改密 (隐藏输入, 不进历史/不上命令行) . Tab 补全覆盖元命令, 表名 (`\d` 后) , `\pset` 键与取值.
-`\c [schema [用户 [主机 [端口]]]]` (对齐 psql) : 用户/主机不变→仅 `SET SCHEMA` (不重连/不要密码) ; 改用户/主机→重连 (密码: 同用户复用 / `.dmpass` / 隐藏提示) ; `-` 保留当前字段. 切配置的 service 用 **`\cs <service>`** (dmsql 特有; psql 的 `\C` 是设标题, 故另起名).
+`\c [schema [用户 [主机 [端口]]]]` (对齐 psql) : 用户/主机不变→仅 `SET SCHEMA` (不重连/不要密码) ; 改用户/主机→重连 (密码: 同 host/port/user 复用 / `.dmpass` / 隐藏提示) ; `-` 保留当前字段. 切配置的 service 用 **`\cservice <service>`**, 查看 service 详情用 **`\dservice [service]`**.
 
 特性: 多行累积 (`;` 结束) , Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) ,
-`~/.dmsql_history` 历史 (默认 500 条, `0`=不留历史, 对齐 psql `HISTSIZE`; `\set HISTSIZE` / `-v` / `history.size` 可调) , `\timing` / `\x` / `\pset` / `\c` / `\i` / `\e`.
+`~/.dmsql_history` 历史 (默认 500 条, `0`=不留历史, 对齐 psql `HISTSIZE`; `\set HISTSIZE` / `-v` / `history.size` 可调) , `\timing` / `\x` / `\pset` / `\c` / `\cservice` / `\i` / `\e`.
+通用元命令如 `\dservice` 可在 REPL 或 `-c` / `-f` 中使用.
 REPL 内输入不经 shell, `v$` 视图天然免疫 `$` 展开问题.
 
 结果分页 (对齐 psql): 默认开, 接入 `$PAGER` (默认 `less -FSRX`, 不足一屏直出, 不清屏);

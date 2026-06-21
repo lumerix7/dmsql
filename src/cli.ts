@@ -13,6 +13,7 @@ import { runRepl } from './repl/shell';
 import { promptPassword } from './util/prompt';
 import { lookupDmpass } from './util/dmpass';
 import { parseVarAssignment } from './core/vars';
+import { renderServices } from './config/service-display';
 import type { OutputFormat, RenderOptions } from './core/types';
 
 const VERSION = '0.1.0';
@@ -205,7 +206,7 @@ Environment:
   DMPASSFILE          password file path (default ~/.dmpass)
   DMSQLRC             REPL startup script path (default ~/.dmsqlrc)
   EDITOR / VISUAL     editor launched by \\e
-  Resolution order: CLI flag > config service > DM* env > built-in default.
+  Resolution order: CLI flag > explicit -C service > DM* env > built-in default.
 
 Files:
   ~/.config/dmsql/config.{yaml,yml,json}    named services for -C (respects $XDG_CONFIG_HOME)
@@ -229,18 +230,7 @@ Notes:
       if (names.length === 0) {
         process.stdout.write('No services configured in ~/.config/dmsql/config.{yaml,yml,json}\n');
       } else {
-        const def = config.defaultServiceName();
-        const rows = names.map((n) => {
-          const p = config.resolveConnection({ service: n });
-          return [n + (n === def ? ' *' : ''), `${p.host}:${p.port}`, p.user, p.schema ?? ''];
-        });
-        const head = ['Service', 'Host', 'User', 'Schema'];
-        const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
-        const fmt = (cells: string[]): string => cells.map((c, i) => c.padEnd(w[i])).join('  ');
-        process.stdout.write(fmt(head) + '\n');
-        process.stdout.write(w.map((n) => '-'.repeat(n)).join('  ') + '\n');
-        for (const r of rows) process.stdout.write(fmt(r) + '\n');
-        if (def) process.stdout.write(`\n* default service (used without -C)\n`);
+        process.stdout.write(renderServices(config) + '\n');
       }
       process.exit(0);
     }
@@ -375,6 +365,7 @@ Notes:
       pager: pset.pager === undefined ? true : isOn(pset.pager),
       singleTransaction: Boolean(opts.singleTransaction),
       initialVars,
+      config,
     });
     process.exit(code);
   });

@@ -3,7 +3,7 @@
 对齐 psql: **不接受命令行明文密码**. 按以下顺序解析 (取第一个命中) :
 
 1. `-W` / `--password` -- 强制提示输入 (忽略其它来源) .
-2. 配置文件 service 的 `password` 字段.
+2. 显式 `-C` / `\cservice` 选择的配置文件 service 的 `password` 字段.
 3. `DMPASSWORD` 环境变量.
 4. `~/.dmpass` 文件 (见下) .
 5. TTY 下交互式提示输入 (隐藏回显) .
@@ -31,7 +31,7 @@
 *:5236:*:<password>
 ```
 
-匹配依据是当前解析出的连接参数 (CLI flag 或 `-C`/`defaultService` 选中的 service) .
+匹配依据是当前解析出的连接参数 (CLI flag 或 `-C` 选中的 service) .
 
 
 ## 选哪种

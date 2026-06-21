@@ -17,6 +17,7 @@ import { renderDescribe } from './meta/describe';
 import { isCopyCommand, parseCopy, runCopy } from './meta/copy';
 import { isClientCommand, runClientCommand } from './meta/client';
 import { CondStack, isConditional } from './core/cond';
+import type { ServiceCatalog } from './config/service-display';
 import {
   VarStore,
   interpolate,
@@ -41,6 +42,8 @@ export interface RunOptions {
   singleTransaction: boolean;
   /** -v/--variable 等预置变量 (含 ECHO / ECHO_HIDDEN / ON_ERROR_STOP 等控制变量)  */
   initialVars?: Record<string, string>;
+  /** 配置 service 目录, 供 \dservice 等不建连元命令使用 */
+  config?: ServiceCatalog;
 }
 
 type Item = { kind: 'sql' | 'meta'; text: string };
@@ -124,7 +127,7 @@ export async function run(opts: RunOptions): Promise<number> {
             runClientCommand(text, out, vars);
             continue;
           }
-          const r = runMeta(text, { params: opts.params });
+          const r = runMeta(text, { params: opts.params, config: opts.config });
           if (r.type === 'quit') break;
           if (r.type === 'text') {
             out.write(r.text + '\n');

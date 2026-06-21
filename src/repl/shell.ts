@@ -34,6 +34,8 @@ import {
 import { CondStack, isConditional } from '../core/cond';
 import { isClientCommand, runClientCommand } from '../meta/client';
 import { planConnect } from './connect-plan';
+import { shouldReusePassword } from './password-plan';
+import { renderServices } from '../config/service-display';
 import { lookupDmpass } from '../util/dmpass';
 import { passwordPrompt } from '../util/prompt';
 import { applyPset } from './pset';
@@ -447,8 +449,11 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         case 'connect':
           await switchConnection(arg);
           return false;
-        case 'cs':
+        case 'cservice':
           await switchService(arg);
+          return false;
+        case 'dservice':
+          describeServices(arg);
           return false;
         case 'copy': {
           await ensureOpen();
@@ -483,7 +488,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         }
         default: {
           // 字典/文本/源码类元命令交给 runMeta
-          const r = runMeta(input, { params });
+          const r = runMeta(input, { params, config: deps.config });
           if (r.type === 'quit') return true;
           if (r.type === 'text') {
             process.stdout.write(r.text + '\n');
@@ -578,12 +583,11 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     /**
      * \c [target [user [host [port]]]] (对齐 psql, DM 化):
      *  - 无参: 显示当前连接信息
-     *  - 单参且命中配置 service: 按 service 重连
      *  - 单参且用户/主机不变: 仅 SET SCHEMA (不重连/不要密码)
      *  - 多参 (改了用户/主机/端口) : 重连; `-` 保留当前字段
-     * 重连时密码: 同用户复用当前 → service/config → ~/.dmpass → (TTY) 隐藏提示
+     * 重连时密码: 同 host/port/user 复用当前 → service/config → ~/.dmpass → (TTY) 隐藏提示
      */
-    /** \cs <service>: 按配置的 service 重连 (dmsql 特有; psql 无对应, \C 已被 psql 用作设标题) */
+    /** \cservice <service>: 按配置的 service 重连 (dmsql 特有; psql 无对应) */
     async function switchService(alias?: string): Promise<void> {
       if (!alias) {
         const names = deps.config.serviceNames();
@@ -593,6 +597,11 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         return;
       }
       await reconnect(deps.config.resolveConnection({ service: alias }), alias);
+    }
+
+    /** \dservice [service]: 显示配置 service 的解析结果, 不连接数据库, 不显示密码. */
+    function describeServices(alias?: string): void {
+      process.stdout.write(chalk.gray(renderServices(deps.config, alias) + '\n'));
     }
 
     async function switchConnection(args?: string): Promise<void> {
@@ -624,8 +633,8 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
 
     /** 用新参数重连 (失败抛出 → 上层 catch, 旧连接保持) ; 解析密码后 open. */
     async function reconnect(next: ConnectionParams, newLabel: string): Promise<void> {
-      if (next.password === undefined && next.user === params.user && params.password !== undefined) {
-        next.password = params.password; // 同用户: 复用当前密码 (对齐 psql)
+      if (shouldReusePassword(params, next)) {
+        next.password = params.password;
       }
       if (next.password === undefined) {
         const r = lookupDmpass(next);

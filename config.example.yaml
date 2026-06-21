@@ -3,10 +3,7 @@
 # 字段命名对齐 libpq/psql (host/port/user/schema); DM 无独立 database, 故只有 schema.
 # 密码不建议写在这里; 用环境变量 DMPASSWORD, ~/.dmpass 文件, 或运行时 -W 提示输入.
 
-# 默认使用的 service (不带 -C 时生效)
-defaultService: local
-
-# 命名 service, 用 -C <name> 选择 (对齐 PG 的 pg_service.conf)
+# 命名 service, 仅在显式 -C <name> 或 REPL \cservice <name> 时使用 (对齐 PG 的 pg_service.conf)
 services:
   local:
     host: 127.0.0.1      # 数据库主机

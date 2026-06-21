@@ -1,11 +1,10 @@
 /**
  * 配置管理 - 合并 配置文件 + 环境变量 + CLI flag
  *
- * 优先级 (高 → 低) : CLI flag > 命名 service(-C) > 环境变量(DM*) > 配置文件 defaultService
+ * 优先级 (高 → 低) : CLI flag > 命名 service(-C) > 环境变量(DM*) > 内置默认
  *
  * 全局配置文件 (~/.config/dmsql/config.{yaml,yml,json}, 对齐 libpq pg_service.conf) 结构:
  *   {
- *     "defaultService": "local",
  *     "services": {
  *       "local": { "host": "127.0.0.1", "port": 5236, "user": "SYSDBA", "password": "...", "schema": "..." }
  *     }
@@ -33,7 +32,6 @@ interface HistoryConfig {
 }
 
 interface FileConfig {
-  defaultService?: string;
   services?: Record<string, Service>;
   history?: HistoryConfig;
 }
@@ -82,11 +80,6 @@ export class ConfigManager {
     return Object.keys(this.fileConfig.services ?? {});
   }
 
-  /** 配置文件里的 defaultService 名 (不带 -C 时使用) ; 未设则 undefined */
-  defaultServiceName(): string | undefined {
-    return this.fileConfig.defaultService;
-  }
-
   /**
    * 配置文件 history.size (非负整数有效; `0` = 不留历史) .
    * 缺省 / 非法 (负/小数/非数) → undefined, 交由 REPL 回退默认 500 (对齐 psql HISTSIZE) .
@@ -102,10 +95,9 @@ export class ConfigManager {
   resolveConnection(flags: ConnectionFlags): ConnectionParams {
     const env = readEnv();
 
-    // 命名 service: flag -C 指定, 或配置文件 defaultService
-    const serviceName = flags.service ?? this.fileConfig.defaultService;
+    // 命名 service 只在显式 -C / \cservice 指定时使用; 普通 CLI 不隐式混入 services.
     const svc: Service =
-      (serviceName && this.fileConfig.services?.[serviceName]) || {};
+      (flags.service && this.fileConfig.services?.[flags.service]) || {};
 
     if (flags.service && !this.fileConfig.services?.[flags.service]) {
       throw new Error(`service "${flags.service}" not found`);

@@ -100,68 +100,111 @@ describe('.dmpass', () => {
 describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', () => {
   let tmp: string;
   let savedXdg: string | undefined;
+  let savedEnv: Partial<NodeJS.ProcessEnv>;
 
   beforeEach(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dmsql-cfg-'));
     savedXdg = process.env.XDG_CONFIG_HOME;
+    savedEnv = {
+      DMHOST: process.env.DMHOST,
+      DMPORT: process.env.DMPORT,
+      DMUSER: process.env.DMUSER,
+      DMPASSWORD: process.env.DMPASSWORD,
+      DMSCHEMA: process.env.DMSCHEMA,
+      DMDATABASE: process.env.DMDATABASE,
+    };
     process.env.XDG_CONFIG_HOME = tmp;
+    delete process.env.DMHOST;
+    delete process.env.DMPORT;
+    delete process.env.DMUSER;
+    delete process.env.DMPASSWORD;
+    delete process.env.DMSCHEMA;
+    delete process.env.DMDATABASE;
   });
 
   afterEach(() => {
     if (savedXdg === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = savedXdg;
+    for (const key of ['DMHOST', 'DMPORT', 'DMUSER', 'DMPASSWORD', 'DMSCHEMA', 'DMDATABASE'] as const) {
+      const value = savedEnv[key];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('加载 YAML 全局配置并解析 service 字段', async () => {
+  it('普通连接不隐式使用配置 service', async () => {
     fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
     fs.writeFileSync(
       path.join(tmp, 'dmsql', 'config.yaml'),
-      'defaultService: local\nservices:\n  local:\n    host: db.local\n    port: 1521\n    user: ADMIN\n    schema: APP\n'
+      'services:\n  local:\n    host: db.local\n    port: 1521\n    user: ADMIN\n    schema: APP\n'
     );
     const cm = new ConfigManager();
     await cm.load();
     const p = cm.resolveConnection({});
+    expect(p.host).toBe('127.0.0.1');
+    expect(p.port).toBe(5236);
+    expect(p.user).toBe('SYSDBA');
+    expect(p.schema).toBeUndefined();
+    expect(cm.serviceNames()).toEqual(['local']);
+  });
+
+  it('显式 service 才使用配置 service 字段', async () => {
+    fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, 'dmsql', 'config.yaml'),
+      'services:\n  local:\n    host: db.local\n    port: 1521\n    user: ADMIN\n    schema: APP\n'
+    );
+    const cm = new ConfigManager();
+    await cm.load();
+    const p = cm.resolveConnection({ service: 'local' });
     expect(p.host).toBe('db.local');
     expect(p.port).toBe(1521);
     expect(p.user).toBe('ADMIN');
     expect(p.schema).toBe('APP');
-    expect(cm.serviceNames()).toEqual(['local']);
+  });
+
+  it('CLI 字段覆盖显式 service 的同名字段', async () => {
+    fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, 'dmsql', 'config.yaml'),
+      'services:\n  local:\n    host: db.local\n    port: 1521\n    user: ADMIN\n    schema: APP\n'
+    );
+    const cm = new ConfigManager();
+    await cm.load();
+    const p = cm.resolveConnection({
+      service: 'local',
+      host: '127.0.0.1',
+      port: 5236,
+      user: 'JK_MICROAPPS',
+    });
+    expect(p.host).toBe('127.0.0.1');
+    expect(p.port).toBe(5236);
+    expect(p.user).toBe('JK_MICROAPPS');
+    expect(p.schema).toBe('APP');
   });
 
   it('加载 JSON 全局配置', async () => {
     fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
     fs.writeFileSync(
       path.join(tmp, 'dmsql', 'config.json'),
-      JSON.stringify({ defaultService: 'p', services: { p: { host: 'h', port: 1, user: 'u' } } })
+      JSON.stringify({ services: { p: { host: 'h', port: 1, user: 'u' } } })
     );
     const cm = new ConfigManager();
     await cm.load();
-    expect(cm.resolveConnection({}).host).toBe('h');
-  });
-
-  it('defaultServiceName 返回配置的默认 service', async () => {
-    fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
-    fs.writeFileSync(
-      path.join(tmp, 'dmsql', 'config.json'),
-      JSON.stringify({ defaultService: 'local', services: { local: { host: 'h' }, prod: { host: 'p' } } })
-    );
-    const cm = new ConfigManager();
-    await cm.load();
-    expect(cm.defaultServiceName()).toBe('local');
-    expect(cm.serviceNames()).toEqual(['local', 'prod']);
+    expect(cm.resolveConnection({ service: 'p' }).host).toBe('h');
   });
 
   it('YAML 与 JSON 并存时 YAML 优先', async () => {
     fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, 'dmsql', 'config.json'), JSON.stringify({ defaultService: 'j' }));
+    fs.writeFileSync(path.join(tmp, 'dmsql', 'config.json'), JSON.stringify({ services: { j: { host: 'json' } } }));
     fs.writeFileSync(
       path.join(tmp, 'dmsql', 'config.yaml'),
-      'defaultService: local\nservices:\n  local:\n    host: yaml-wins\n'
+      'services:\n  local:\n    host: yaml-wins\n'
     );
     const cm = new ConfigManager();
     await cm.load();
-    expect(cm.resolveConnection({}).host).toBe('yaml-wins');
+    expect(cm.resolveConnection({ service: 'local' }).host).toBe('yaml-wins');
   });
 
   it('无配置文件时回退默认值', async () => {

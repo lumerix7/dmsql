@@ -24,6 +24,14 @@ async function* gen(rows: Row[]): AsyncGenerator<Row> {
 
 const params: ConnectionParams = { host: 'h', port: 5236, user: 'SYSDBA', schema: 'APP' };
 const ctx = { params };
+const serviceConfig = {
+  serviceNames: () => ['local', 'prod'],
+  resolveConnection: ({ service }: { service: string }): ConnectionParams => {
+    if (service === 'local') return { host: '127.0.0.1', port: 5236, user: 'SYSDBA' };
+    if (service === 'prod') return { host: '10.0.0.10', port: 5236, user: 'APP', schema: 'APP' };
+    throw new Error(`service "${service}" not found`);
+  },
+};
 
 const cols: ColumnMeta[] = [
   { name: 'ID', dbTypeName: 'INT' },
@@ -93,6 +101,23 @@ describe('runMeta 分派', () => {
     const r = runMeta('\\conninfo', ctx);
     expect(r.type).toBe('text');
   });
+  it('\\? 将 \\dservice 列为通用元命令, 不放在 REPL-only 下', () => {
+    const r = runMeta('\\?', { ...ctx, config: serviceConfig });
+    expect(r.type).toBe('text');
+    if (r.type === 'text') {
+      expect(r.text.indexOf('\\dservice')).toBeGreaterThan(-1);
+      expect(r.text.indexOf('\\dservice')).toBeLessThan(r.text.indexOf('REPL-only:'));
+    }
+  });
+  it('\\dservice 返回配置 service 文本, 不要求 REPL', () => {
+    const r = runMeta('\\dservice prod', { ...ctx, config: serviceConfig });
+    expect(r.type).toBe('text');
+    if (r.type === 'text') {
+      expect(r.text).toContain('prod');
+      expect(r.text).toContain('10.0.0.10:5236');
+      expect(r.text).toContain('APP');
+    }
+  });
   it('\\q 返回 quit', () => {
     expect(runMeta('\\q', ctx).type).toBe('quit');
   });
@@ -100,7 +125,7 @@ describe('runMeta 分派', () => {
     expect(() => runMeta('\\x', ctx)).toThrow(/interactive-only/);
   });
   it('REPL 缓冲类命令在非交互下抛 interactive-only', () => {
-    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\o', '\\watch']) {
+    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\o', '\\watch', '\\i file.sql', '\\e']) {
       expect(() => runMeta(c, ctx)).toThrow(/interactive-only/);
     }
   });

@@ -15,7 +15,7 @@
 | `-d, --dbname` (兼容)    | `-d, --database`                  | psql 兼容别名: **告警**并映射到 `--schema` |
 | `service=` / `PGSERVICE` | `-C, --service <name>`            | 用配置文件里的命名 service (对齐 `pg_service.conf`)  |
 
-> **密码 (对齐 psql) **: 不提供命令行明文密码 flag. 解析顺序: `-W` 强制提示 > 配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` >  (TTY 下) 提示输入 (隐藏回显) ; `-w` 从不提示. 与其它字段及 libpq 一致 (配置文件覆盖环境变量) .
+> **密码 (对齐 psql) **: 不提供命令行明文密码 flag. 解析顺序: `-W` 强制提示 > 显式 `-C` service 的配置文件 password > `DMPASSWORD` 环境变量 > `~/.dmpass` >  (TTY 下) 提示输入 (隐藏回显) ; `-w` 从不提示.
 
 
 ## 执行 flag (非交互核心, M1 已实现)
@@ -59,7 +59,7 @@
 
 `DMHOST` `DMPORT` `DMUSER` `DMPASSWORD` `DMSCHEMA` (`DMDATABASE` 作为兼容回退映射到 schema).
 
-**解析优先级 (高 → 低, 与 psql/libpq 一致) **: CLI flag > 配置文件 service (`-C` 选中的或 `defaultService`) > `DM*` 环境变量 > 内置默认 (配置文件覆盖环境变量, 命令行覆盖一切; 各字段独立解析) .
+**解析优先级 (高 → 低, 与 psql/libpq 一致) **: CLI flag > 显式选择的配置文件 service (`-C`) > `DM*` 环境变量 > 内置默认 (命令行覆盖一切; 各字段独立解析) .
 
 
 ## 非交互执行流 (M1)

@@ -351,6 +351,33 @@ describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', 
     expect(runStatementMock).not.toHaveBeenCalled();
   });
 
+  it('非交互 \\dservice: 只读配置, 不建连, 不送 DB', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const code = await run({
+        params: baseParams,
+        sources: ['\\dservice local'],
+        render: baseRender,
+        quiet: true,
+        verbose: false,
+        pager: false,
+        singleTransaction: false,
+        config: {
+          serviceNames: () => ['local'],
+          resolveConnection: () => ({ host: '127.0.0.1', port: 5236, user: 'SYSDBA' }),
+        },
+      });
+      const output = writeSpy.mock.calls.map((call) => String(call[0])).join('');
+      expect(code).toBe(0);
+      expect(output).toContain('local');
+      expect(output).toContain('127.0.0.1:5236');
+      expect(openMock).not.toHaveBeenCalled();
+      expect(runStatementMock).not.toHaveBeenCalled();
+    } finally {
+      writeSpy.mockRestore();
+    }
+  });
+
   it('initialVars (-v) 可被 :var 插值取到', async () => {
     await run({
       params: baseParams,

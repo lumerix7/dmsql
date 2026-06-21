@@ -18,8 +18,9 @@ REPL 与 `-c`/`-f` 都可用. 真正查 DM 数据字典生成结果.
 | `\dtS` (S 修饰)                     | 跨所有 schema (含系统) | owner 不限当前 schema |
 | `\sv <view>`                        | 视图定义源码           | `ALL_VIEWS.TEXT` (CLOB→字符串)  |
 | `\sf <func>`                        | 函数/过程源码          | `ALL_SOURCE` 按 `LINE` 拼接 |
-| `\c [schema [user [host [port]]]]`  | 切 schema 或重连       | 用户/主机不变→仅 `SET SCHEMA`; 改用户/主机→重连 (密码: 复用/.dmpass/隐藏提示); `-` 保留当前 |
-| `\cs <service>`                     | 切配置的 service       | 按 service 重连 (dmsql 特有; psql `\C` 已用作设标题) |
+| `\c [schema [user [host [port]]]]`  | 切 schema 或重连       | 用户/主机不变→仅 `SET SCHEMA`; 改用户/主机→重连 (密码: 同 host/port/user 复用/.dmpass/隐藏提示); `-` 保留当前 |
+| `\cservice <service>`               | 切配置的 service       | 按 service 重连 (dmsql 特有) |
+| `\dservice [service]`               | 查看配置 service       | 列全部 service 或指定 service 的解析结果; 不连接数据库 |
 | `\conninfo`                         | 当前连接信息           | 本地状态 |
 | `\timing` / `\x` / `\pset` / `\set` | 开关与变量             | 本地状态 |
 

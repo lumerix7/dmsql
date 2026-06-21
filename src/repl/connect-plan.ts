@@ -1,7 +1,7 @@
 /**
  * \c 切换连接的决策 (纯函数, 便于测试) ; 副作用 (建连 / SET SCHEMA / 解析密码) 留在 shell.ts.
  *
- * \c [target [user [host [port]]]] (对齐 psql, DM 化; 不认 service -- 切 service 用 \cs):
+ * \c [target [user [host [port]]]] (对齐 psql, DM 化; 不认 service -- 切 service 用 \cservice):
  *  - 无参 → info (显示当前连接信息)
  *  - 用户/主机/端口都不变 → schema (当前连接上 SET SCHEMA, 不重连)
  *  - 改了用户/主机/端口 → reconnect (用新参数重连) ; `-` 保留当前字段

@@ -13,13 +13,13 @@
 | `DMSCHEMA`   | `schema`   | 要连接的 schema |
 | `DMDATABASE` | `schema`   | psql 习惯兼容回退 (DM 无独立 database, 归并到 schema; `DMSCHEMA` 优先) |
 
-优先级低于 CLI flag 与配置文件 service:
+优先级低于 CLI flag 与显式选择的配置文件 service:
 
 ```
 CLI flag > service > DM* > 内置默认
 ```
 
-各字段独立解析. **配置文件覆盖环境变量** -- 当某 service 的对应字段非空时, 覆盖该 `DM*` 变量.
+各字段独立解析. **显式 `-C` / `\cservice` 选择的 service 覆盖环境变量** -- 当某 service 的对应字段非空时, 覆盖该 `DM*` 变量.
 
 ### 示例
 

@@ -28,7 +28,7 @@ dmsql myschema SYSDBA     # 等价 --schema myschema -U SYSDBA
 ```
 
 schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位置参数 >
-配置文件 service > `DM*` 环境变量 > 内置默认 (各字段独立解析). `-U` flag 同理优先于位置参数.
+显式 `-C` 选择的配置文件 service > `DM*` 环境变量 > 内置默认 (各字段独立解析). `-U` flag 同理优先于位置参数.
 
 
 ## 执行

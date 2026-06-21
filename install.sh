@@ -88,7 +88,8 @@ Install complete.
 Next:
 1. Edit $CONFIG_PATH (host/port/user/schema). Password is NOT stored:
    use the DMPASSWORD env var, or pass -W to be prompted at runtime.
-2. Test (quote V\$ views with single quotes):
-   $BIN_NAME -c 'select * from v\$version'
-   $BIN_NAME -c '\dt'
+2. List configured services, then test one by name (quote V\$ views with single quotes):
+   $BIN_NAME --list-services
+   $BIN_NAME -C <service-name> -c 'select * from v\$version'
+   $BIN_NAME -C <service-name> -c '\dt'
 EOF

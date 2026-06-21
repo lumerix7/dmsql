@@ -3,6 +3,7 @@ import { splitWithRemainder } from '../core/sql-splitter';
 import { getCompletions, SQL_KEYWORDS, META_COMMANDS } from '../repl/completer';
 import { applyPset } from '../repl/pset';
 import { planConnect } from '../repl/connect-plan';
+import { shouldReusePassword } from '../repl/password-plan';
 import type { ConnectionParams, RenderOptions } from '../core/types';
 
 const baseRender: RenderOptions = {
@@ -54,9 +55,13 @@ describe('getCompletions', () => {
     expect(token).toBe('\\d');
     expect(matches).toEqual(expect.arrayContaining(['\\dt', '\\dn', '\\d']));
   });
-  it('\\cs 后补全 service 别名', () => {
-    const { matches } = getCompletions('\\cs pr', src);
+  it('\\cservice 后补全 service 别名', () => {
+    const { matches } = getCompletions('\\cservice pr', src);
     expect(matches).toEqual(['prod']);
+  });
+  it('\\dservice 后补全 service 别名', () => {
+    const { matches } = getCompletions('\\dservice lo', src);
+    expect(matches).toEqual(['local']);
   });
   it('\\pset 补全 key', () => {
     const { matches, token } = getCompletions('\\pset for', src);
@@ -83,6 +88,34 @@ describe('getCompletions', () => {
   it('\\sv 后补全表/视图名', () => {
     const { matches } = getCompletions('\\sv ord', src);
     expect(matches).toContain('ORDERS');
+  });
+});
+
+describe('password reuse plan', () => {
+  const current: ConnectionParams = {
+    host: '127.0.0.1',
+    port: 5236,
+    user: 'SYSDBA',
+    password: '<password>',
+  };
+
+  it('同 host/port/user 且目标无密码时复用当前密码', () => {
+    expect(shouldReusePassword(current, { host: '127.0.0.1', port: 5236, user: 'SYSDBA' })).toBe(true);
+  });
+
+  it('切到同用户不同 host 的 service 时不复用当前密码', () => {
+    expect(shouldReusePassword(current, { host: '192.168.8.91', port: 5236, user: 'SYSDBA' })).toBe(false);
+  });
+
+  it('目标 service 自带密码时不复用当前密码', () => {
+    expect(
+      shouldReusePassword(current, {
+        host: '127.0.0.1',
+        port: 5236,
+        user: 'SYSDBA',
+        password: '<password>',
+      })
+    ).toBe(false);
   });
 });
 

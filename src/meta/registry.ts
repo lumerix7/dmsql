@@ -6,6 +6,7 @@
  */
 
 import type { ConnectionParams } from '../core/types';
+import { renderServices, type ServiceCatalog } from '../config/service-display';
 import {
   parsePattern,
   listDatabases,
@@ -22,6 +23,7 @@ import {
 
 export interface MetaContext {
   params: ConnectionParams;
+  config?: ServiceCatalog;
 }
 
 /** 元命令结果: 跑查询并渲染 / 表结构 (按 pattern 解析匹配关系) / 源码原样输出 / 文本 / 停止 */
@@ -102,6 +104,9 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     }
     case 'conninfo':
       return { type: 'text', text: conninfo(ctx.params) };
+    case 'dservice':
+      if (!ctx.config) throw new Error('\\dservice requires config context');
+      return { type: 'text', text: renderServices(ctx.config, arg) };
     case '?':
     case 'h':
       return { type: 'text', text: helpText() };
@@ -114,8 +119,10 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'pset':
     case 'c':
     case 'connect':
-    case 'cs':
+    case 'cservice':
     case 'password':
+    case 'i':
+    case 'e':
     case 'g':
     case 'gx':
     case 'gexec':
@@ -124,10 +131,23 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'reset':
     case 'o':
     case 'watch':
-      throw new Error(`\\${cmd} is interactive-only (REPL); in non-interactive mode use the matching CLI flag (e.g. -P, -C, -o)`);
+      throw new Error(interactiveOnlyMessage(cmd));
     default:
       throw new Error(`unknown meta-command: \\${cmd} (try \\? for the list)`);
   }
+}
+
+function interactiveOnlyMessage(cmd: string): string {
+  const hints: Record<string, string> = {
+    cservice: 'use -C <name>',
+    i: 'use -f <file>',
+    o: 'use -o <file>',
+    pset: 'use -P key=value',
+    timing: 'use --echo-queries or app-side timing if needed',
+    x: 'use -P expanded=on|off|auto',
+  };
+  const hint = hints[cmd];
+  return `\\${cmd} is interactive-only (REPL)${hint ? `; in non-interactive mode ${hint}` : ''}`;
 }
 
 function conninfo(p: ConnectionParams): string {
@@ -151,6 +171,7 @@ function helpText(): string {
     '  \\sv <view>        show view definition',
     '  \\sf <func>        show function/procedure source',
     '  \\conninfo         current connection info',
+    '  \\dservice [name]  list configured services or one service (dmsql-specific)',
     '  \\! [cmd]          run shell command (no arg: subshell)',
     '  \\cd [dir]         change working directory',
     '  \\echo [text]      write text to stdout',
@@ -177,7 +198,7 @@ function helpText(): string {
     '      expanded      on|off|auto',
     '      pager         on|off    pipe through $PAGER',
     '  \\c [tgt [user [host [port]]]]  switch schema (SET SCHEMA) or reconnect (user/host); - keeps current',
-    '  \\cs <service>     reconnect using a configured service (dmsql-specific)',
+    '  \\cservice <name>  reconnect using a configured service (dmsql-specific)',
     '  \\password [user]  change a user password (hidden input, ALTER USER)',
     '  \\i <file>         run script file',
     '  \\e                edit in external editor then run',
