@@ -41,7 +41,7 @@
 - [x] 配置支持 YAML (优先) / JSON, 全局 `~/.config/dmsql/config.{yaml,json}`
 - [x] 修复: 多个 `-c` 之间的语句边界 (`extractItems` 每来源 flush)
 - [x] SEA 单文件可执行打包脚本 (`scripts/build-sea.mjs`, 实验性, 本机构建)
-- [ ] 迁移命令 (封装 DM 的 dexp/dimp 导入导出) -- 体量大, 依赖外部工具与实库, 单列后续里程碑
+- [ ] 导出/导入 (迁移) -- **已定方案: 纯客户端逻辑导出** (`--dump` 生成 `.sql`, `-f` 回放; 零外部依赖, 见 [06-logical-dump.md](06-logical-dump.md)) ; `dexp`/`dimp` 封装 (外部工具, 需 DM_HOME) 仅作可选后置. 设计已出, 待实现.
 - [x] `\set` 变量系统 (M5-a, `core/vars.ts`: `:name`/`:'name'`/`:"name"` 插值 + 自动变量)
 - [x] REPL 内分页 (pager 与 readline 协作, 见 M3)
 
