@@ -88,6 +88,7 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let queryOutStream: fs.WriteStream | null = null;
   let lastSql = '';
   let watching = false; // \watch 进行中: 忽略 line 事件, 靠 rl 'SIGINT' 退出
+  let queryCancel: (() => void) | null = null;
   const cond = new CondStack(); // \if/\elif/\else/\endif 条件栈
   const qout = (): NodeJS.WritableStream => queryOutStream ?? process.stdout;
 
@@ -157,7 +158,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
 
   const ensureOpen = async () => {
     if (!opened) {
-      await conn.open();
+      const opening = conn;
+      await opening.open();
+      if (conn !== opening) {
+        await opening.close();
+        return;
+      }
       opened = true;
       await refreshTableCache();
     }
@@ -236,6 +242,18 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       resolve(0);
     });
 
+    rl.on('SIGINT', () => {
+      if (watching) return;
+      if (queryCancel) {
+        queryCancel();
+        return;
+      }
+      buffer = '';
+      process.stdout.write('^C\n');
+      setPrompt();
+      rl.prompt();
+    });
+
     async function handleLine(line: string): Promise<void> {
       // \if/\elif/\else/\endif: 任何分支状态下都要处理 (跟踪嵌套)
       if (isConditional(line)) {
@@ -277,25 +295,52 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       if (echoesQueries(vars.get('ECHO'))) {
         process.stderr.write(chalk.gray(interp + '\n'));
       }
-      await ensureOpen();
-      lastSql = sql; // 供 \watch / \g 复用: 存插值前文本, 复跑时再插值 (避免二次替换)
-      const start = Date.now();
-      const result = await runStatement(conn, interp);
-      const out = execOpts.out ?? qout(); // \o 重定向 / \g 一次性文件
-      // 写文件 (\o / \g file) 时关色, 避免 ANSI 码进文件; 走 stdout (可能经 pager) 保留色
-      const toFile = out !== process.stdout;
-      const r: RenderOptions = {
-        ...render,
-        ...(execOpts.expanded ? { expanded: true } : {}), // \gx 一次性扩展
-        ...(toFile ? { color: false } : {}),
+      let canceled = false;
+      let activeConn: Connection | null = null;
+      const cancel = (): void => {
+        if (canceled) return;
+        canceled = true;
+        process.stderr.write(chalk.gray('Cancel request sent; closing current connection\n'));
+        const oldConn = activeConn ?? conn;
+        if (oldConn === conn) {
+          conn = new Connection(params);
+          opened = false;
+          tableCache = [];
+        }
+        void oldConn.close();
       };
-      if (result.kind === 'query') {
-        await paged((o) => renderResult(result, r, o), out);
-      } else {
-        process.stdout.write(chalk.gray(`${result.rowsAffected} row(s) affected\n`));
-      }
-      if (timing) {
-        process.stdout.write(chalk.gray(`Time: ${Date.now() - start} ms\n`));
+      queryCancel = cancel;
+      rl.resume();
+      try {
+        await ensureOpen();
+        if (canceled) throw new Error('query canceled');
+        activeConn = conn;
+        lastSql = sql; // 供 \watch / \g 复用: 存插值前文本, 复跑时再插值 (避免二次替换)
+        const start = Date.now();
+        const result = await runStatement(activeConn, interp);
+        if (canceled) throw new Error('query canceled');
+        const out = execOpts.out ?? qout(); // \o 重定向 / \g 一次性文件
+        // 写文件 (\o / \g file) 时关色, 避免 ANSI 码进文件; 走 stdout (可能经 pager) 保留色
+        const toFile = out !== process.stdout;
+        const r: RenderOptions = {
+          ...render,
+          ...(execOpts.expanded ? { expanded: true } : {}), // \gx 一次性扩展
+          ...(toFile ? { color: false } : {}),
+        };
+        if (result.kind === 'query') {
+          await paged((o) => renderResult(result, r, o), out);
+        } else {
+          process.stdout.write(chalk.gray(`${result.rowsAffected} row(s) affected\n`));
+        }
+        if (timing) {
+          process.stdout.write(chalk.gray(`Time: ${Date.now() - start} ms\n`));
+        }
+      } catch (error) {
+        if (canceled) throw new Error('query canceled');
+        throw error;
+      } finally {
+        if (queryCancel === cancel) queryCancel = null;
+        rl.pause();
       }
     }
 

@@ -33,7 +33,7 @@ const PSET_KEYS = [
   'format', 'columns', 'null', 'fieldsep', 'tuples_only', 'border', 'linestyle', 'expanded', 'pager',
 ];
 const PSET_VALUES: Record<string, string[]> = {
-  format: ['aligned', 'wrapped', 'unaligned', 'csv', 'tsv', 'json'],
+  format: ['aligned', 'force-aligned', 'wrapped', 'unaligned', 'csv', 'tsv', 'json'],
   linestyle: ['ascii', 'unicode'],
   border: ['0', '1', '2'],
   expanded: ['on', 'off', 'auto'],

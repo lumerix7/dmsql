@@ -4,7 +4,7 @@
 
 import type { OutputFormat, RenderOptions } from '../core/types';
 
-const FORMATS: OutputFormat[] = ['aligned', 'wrapped', 'unaligned', 'csv', 'tsv', 'json'];
+const FORMATS: OutputFormat[] = ['aligned', 'force-aligned', 'wrapped', 'unaligned', 'csv', 'tsv', 'json'];
 
 export function isOn(v: string | undefined): boolean {
   return v !== undefined && /^(on|true|1|yes)$/i.test(v);

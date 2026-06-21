@@ -26,6 +26,11 @@ export async function renderResult(
       if (opts.expanded) return renderExpanded(result.columns, result.rows, opts, out);
       if (opts.expandedAuto) return renderAuto(result.columns, result.rows, opts, out, 'wrapped');
       return renderWrapped(result.columns, result.rows, opts, out);
+    case 'force-aligned':
+      // 明确要求对齐表格原样输出时, 不做 aligned -> wrapped 的自动降级.
+      if (opts.expanded) return renderExpanded(result.columns, result.rows, opts, out);
+      if (opts.expandedAuto) return renderAuto(result.columns, result.rows, opts, out, 'aligned');
+      return renderAligned(result.columns, result.rows, opts, out);
     case 'aligned':
     default:
       // 扩展显示仅对对齐格式生效 (对齐 psql \x)

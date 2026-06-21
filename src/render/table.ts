@@ -75,6 +75,10 @@ export async function renderAligned(
     return w;
   });
 
+  if (opts.format === 'aligned' && shouldAutoWrap(widths, opts, opts.border, out)) {
+    return renderWrapped(columns, rowsFromMatrix(colNames, matrix), opts, out);
+  }
+
   const useColor = opts.color;
   const b = opts.border;
   const t = THEMES[opts.lineStyle] ?? THEMES.ascii;
@@ -395,4 +399,36 @@ function isWide(cp: number): boolean {
     (cp >= 0xffe0 && cp <= 0xffe6) ||
     (cp >= 0x20000 && cp <= 0x3fffd)
   );
+}
+
+function shouldAutoWrap(
+  widths: number[],
+  opts: RenderOptions,
+  border: 0 | 1 | 2,
+  out: NodeJS.WritableStream
+): boolean {
+  if (opts.tuplesOnly) return false;
+  const explicitTarget = Boolean(opts.columns && opts.columns > 0);
+  const terminalTarget = out === process.stdout && Boolean(process.stdout.isTTY);
+  const pagerTarget = out !== process.stdout && Boolean(process.stdout.isTTY && opts.color);
+  if (!explicitTarget && !terminalTarget && !pagerTarget) return false;
+  return tableWidth(widths, border) > targetWidth(opts);
+}
+
+function tableWidth(widths: number[], border: 0 | 1 | 2): number {
+  const sepWidth = border === 0 ? 1 : 3;
+  const frame = border === 2 ? 4 : 0;
+  return widths.reduce((a, w) => a + w, 0) + Math.max(0, widths.length - 1) * sepWidth + frame;
+}
+
+function targetWidth(opts: RenderOptions): number {
+  return opts.columns && opts.columns > 0 ? opts.columns : process.stdout.columns || 80;
+}
+
+async function* rowsFromMatrix(colNames: string[], matrix: string[][]): AsyncGenerator<Row> {
+  for (const cells of matrix) {
+    const row: Row = {};
+    for (let i = 0; i < colNames.length; i++) row[colNames[i]] = cells[i];
+    yield row;
+  }
 }

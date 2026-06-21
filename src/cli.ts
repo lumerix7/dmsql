@@ -168,7 +168,7 @@ program
   .addOption(
     new Option(
       '-P, --pset <assignment>',
-      'set print option key=val (format|columns|null|fieldsep|tuples_only|border|linestyle|expanded|pager), repeatable'
+      'set print option key=val (format|columns|null|fieldsep|tuples_only|border|linestyle|expanded|pager), repeatable; format includes force-aligned'
     )
       .argParser(collect)
       .default([])
@@ -184,8 +184,11 @@ program
     'after',
     `
 Print options (-P key=val, repeatable; or \\pset key val in REPL):
-  format       aligned | wrapped | unaligned | csv | tsv | json   (default aligned)
-  columns      <int>   target width for wrapped (0 = terminal width / 80)
+  format       aligned | force-aligned | wrapped | unaligned | csv | tsv | json
+               default aligned
+               aligned auto-wraps on terminal when wider than target width
+               force-aligned keeps the original aligned table without fallback
+  columns      <int>   target width for wrapped/auto-wrap (0 = terminal width / 80)
   null         <str>   text shown for NULL (default empty)
   fieldsep     <str>   field separator for unaligned (default |)
   tuples_only  on | off            rows only, no header/footer
@@ -382,7 +385,7 @@ function parsePset(items: string[]): Record<string, string> {
   return map;
 }
 
-const FORMATS: OutputFormat[] = ['aligned', 'wrapped', 'unaligned', 'csv', 'tsv', 'json'];
+const FORMATS: OutputFormat[] = ['aligned', 'force-aligned', 'wrapped', 'unaligned', 'csv', 'tsv', 'json'];
 
 function resolveFormat(
   opts: Record<string, unknown>,

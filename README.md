@@ -113,6 +113,7 @@ REPL 内输入不经 shell, `v$` 视图天然免疫 `$` 展开问题.
 
 结果分页 (对齐 psql): 默认开, 接入 `$PAGER` (默认 `less -FSRX`, 不足一屏直出, 不清屏);
 `\pset pager off` 关闭. `\o` 重定向与 `\watch` 期间不分页.
+REPL 普通查询执行/取数期间按 `Ctrl-C` 会关闭当前连接来中断本次操作, 下一条 SQL 自动重连.
 
 PL/SQL 块 (匿名 `BEGIN`/`DECLARE`, 或 `CREATE [OR REPLACE] PROCEDURE`/`FUNCTION`/`PACKAGE`/`TRIGGER`/`TYPE`)
 内部的 `;` 不作语句终止, 以**独占一行的 `/`** 终止 (对齐 DM disql / sqlplus); `-c`/`-f`/管道同理:
@@ -190,7 +191,7 @@ dmsql -c '\l'                 # 数据库 · \conninfo 连接信息 · \? 帮助
 打印选项统一用 `-P key=val` (可重复) :
 
 ```bash
-dmsql -c 'select 1' -P format=json          # aligned|wrapped|unaligned|csv|tsv|json
+dmsql -c 'select 1' -P format=json          # aligned|force-aligned|wrapped|unaligned|csv|tsv|json
 dmsql -c 'select 1' -P null=NULL            # NULL 显示串
 dmsql -c 'select 1' -P fieldsep=,           # 非对齐字段分隔符
 dmsql -c 'select 1' -P tuples_only=on       # 等价 -t
@@ -199,6 +200,8 @@ dmsql -c 'select ...' -P expanded=auto                  # 表宽超终端时自�
 ```
 
 优先级: `-P format=...` > `--csv` > `-A` > 默认 `aligned`.
+终端显示时, 默认 `aligned` 若自然宽度超过目标宽度, 会自动改用 wrapped 换行显示完整内容; `-o`/管道默认不改写, 可显式 `-P columns=N` 触发换行.
+要禁用这个 fallback, 使用 `-P format=force-aligned`.
 
 表格边框/线条 (默认与 psql 一致) :
 

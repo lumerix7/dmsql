@@ -84,8 +84,8 @@ schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位
 
 | key           | 取值                                 | 默认      | 说明 |
 |---------------|--------------------------------------|-----------|------|
-| `format`      | `aligned\|wrapped\|unaligned\|csv\|tsv\|json` | `aligned` | 输出格式 (`tsv`/`json` 为本工具扩展) |
-| `columns`     | 非负整数                             | `0` (自动) | `wrapped` 目标宽度; `0`=终端宽 (非 TTY 回退 80) |
+| `format`      | `aligned\|force-aligned\|wrapped\|unaligned\|csv\|tsv\|json` | `aligned` | 输出格式 (`tsv`/`json` 为本工具扩展); 终端显示下 `aligned` 超宽会自动改用 wrapped 换行, `force-aligned` 禁用该 fallback |
+| `columns`     | 非负整数                             | `0` (自动) | `wrapped` / `aligned` 自动换行目标宽度; `0`=终端宽 (非 TTY 回退 80) |
 | `null`        | 任意串                               | 空        | NULL 显示串 |
 | `fieldsep`    | 任意串                               | `|`       | 非对齐字段分隔符 |
 | `tuples_only` | `on\|off` (简写 `t`)                 | `off`     | 只输出数据行 |

@@ -224,6 +224,35 @@ describe('render aligned', () => {
     expect(lines[1]).toBe('| ID | NAME |'); // 表头
     expect(lines[2]).toBe('+----+------+'); // 中线
   });
+
+  it('aligned 超过目标宽度时自动改用 wrapped, 不截断内容', async () => {
+    const c: ColumnMeta[] = [{ name: 'V' }];
+    const text = await capture((out) =>
+      renderAligned(
+        c,
+        gen([{ V: 'abcdefghij' }]),
+        { ...baseOpts, columns: 5 },
+        out
+      )
+    );
+    expect(text).toContain('abcde+');
+    expect(text).toContain('fghij');
+    expect(text).not.toContain('...');
+  });
+
+  it('force-aligned 超过目标宽度时不 fallback', async () => {
+    const c: ColumnMeta[] = [{ name: 'V' }];
+    const text = await capture((out) =>
+      renderAligned(
+        c,
+        gen([{ V: 'abcdefghij' }]),
+        { ...baseOpts, format: 'force-aligned', columns: 5 },
+        out
+      )
+    );
+    expect(text).toContain('abcdefghij');
+    expect(text).not.toContain('abcde+');
+  });
 });
 
 describe('render wrapped', () => {

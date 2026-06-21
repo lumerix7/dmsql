@@ -48,6 +48,8 @@ REPL-only (查询缓冲/会话, `repl/shell.ts`) :
 | `\password [user]`  | 改密 (隐藏输入两次 → `ALTER USER`; 不进历史/不上命令行)  |
 | `\copy ... to/from` | 导入导出; 选项 `csv`/`tsv`/`header`/`null '<s>'`/`delimiter '<c>'` (`meta/copy.ts`)  |
 
+普通查询执行/取数期间 `Ctrl-C` 通过关闭当前连接中断本次操作; 后续 SQL 自动重连. 该行为不包含语句超时控制.
+
 启动脚本: `~/.dmsqlrc` (或 `$DMSQLRC`, 对齐 `.psqlrc`) -- 进入 REPL 前逐条执行其中的元命令/SQL.
 
 条件流程控制 (脚本与 REPL 两路通用, `src/core/cond.ts`):

@@ -122,6 +122,7 @@ describe('password reuse plan', () => {
 describe('applyPset', () => {
   it('format 切换', () => {
     expect(applyPset(baseRender, 'format', 'csv').render.format).toBe('csv');
+    expect(applyPset(baseRender, 'format', 'force-aligned').render.format).toBe('force-aligned');
   });
   it('非法 format 抛错', () => {
     expect(() => applyPset(baseRender, 'format', 'bogus')).toThrow();

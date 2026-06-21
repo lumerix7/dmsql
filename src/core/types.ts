@@ -44,7 +44,7 @@ export interface ExecResult {
 export type StatementResult = QueryResult | ExecResult;
 
 /** 输出格式 */
-export type OutputFormat = 'aligned' | 'wrapped' | 'unaligned' | 'csv' | 'tsv' | 'json';
+export type OutputFormat = 'aligned' | 'force-aligned' | 'wrapped' | 'unaligned' | 'csv' | 'tsv' | 'json';
 
 /** 渲染选项 */
 export interface RenderOptions {
