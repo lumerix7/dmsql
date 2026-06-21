@@ -31,8 +31,8 @@ export interface CompletionSources {
   aliases: string[];
 }
 
-/** \pset 的 key 与各 key 的取值候选 (用于 Tab 补全) */
-const PSET_KEYS = [
+/** \pset 的 key 与各 key 的取值候选 (用于 Tab 补全; 同时供 shell 补全 -P 复用) */
+export const PSET_KEYS = [
   'format', 'columns', 'null', 'fieldsep', 'tuples_only', 'border', 'linestyle', 'expanded', 'pager',
 ];
 const PSET_VALUES: Record<string, string[]> = {

@@ -44,6 +44,7 @@ if [[ "$AUTO_YES" -ne 1 ]]; then
 This will:
   - npm install dependencies
   - npm pack + npm install -g $PACKAGE_NAME (global '$BIN_NAME' and '$DUMP_BIN_NAME' commands)
+  - install bash completion to \${XDG_DATA_HOME:-\$HOME/.local/share}/bash-completion/completions
   - create $CONFIG_PATH (if absent)
 EOF
   read -r -n 1 -p "Proceed? [y/N] " ANSWER
@@ -79,6 +80,18 @@ echo "Installing $PACKAGE_NAME globally as $BIN_NAME + $DUMP_BIN_NAME..."
 npm install -g "./$PACKAGE_TARBALL"
 rm -f "./$PACKAGE_TARBALL"
 
+# Bash 补全: 落地到用户级 XDG 补全目录 (无需 sudo; bash-completion 按命令名惰性加载).
+# 用本仓库刚构建的 dist/cli.js 生成, 不依赖全局 PATH; best-effort, 失败不阻断安装.
+echo "Installing bash completion..."
+COMPLETION_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
+mkdir -p "$COMPLETION_DIR"
+if node "$ROOT_DIR/dist/cli.js" --completion bash > "$COMPLETION_DIR/$BIN_NAME" 2>/dev/null; then
+  echo "Wrote $COMPLETION_DIR/$BIN_NAME (open a new shell, or: source <($BIN_NAME --completion bash))"
+else
+  rm -f "$COMPLETION_DIR/$BIN_NAME"
+  echo "Note: skipped bash completion (could not generate); enable later with: source <($BIN_NAME --completion bash)" >&2
+fi
+
 echo "Ensuring config directory exists..."
 mkdir -p "$CONFIG_DIR"
 
@@ -103,4 +116,6 @@ Next:
 3. Dump a table (or schema) to a replayable .sql, then replay with $BIN_NAME -f:
    $DUMP_BIN_NAME --service <service-name> -t <table> -f backup.sql
    $BIN_NAME --service <other-service> -f backup.sql
+4. Bash completion is installed; open a new shell, then try:
+   $BIN_NAME --service <TAB>     (completes configured service names)
 EOF

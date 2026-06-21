@@ -38,6 +38,21 @@ dmsql myschema -c "select 1"                      # 位置参数 [SCHEMA [USERNA
 dmsql myschema SYSDBA -c "select 1"               # --schema/-U flag 优先于位置参数
 dmsql --service prod -l                           # 列 schema 后退出 (DM 无独立 database, 等价 \dn)
 dmsql --list-services                             # 列配置里的 service 后退出 (不连库, dmsql 特有)
+dmsql --completion bash                            # 输出 bash 补全脚本后退出
+```
+
+### Shell 补全 (bash)
+
+shell 层补全 (区别于 REPL 内的 Tab 补全): 在 shell 提示符下补全 flag 选项, 并尽量补可枚举的值 --
+`--service <TAB>` 动态列出 config 里的 service 名 (回调 `--list-services`, 不连库), `-P <TAB>` 列 print 选项 key,
+`-f`/`-o` 走文件名补全. flag 列表由程序自身导出, 随选项增减自动同步.
+
+```bash
+# 临时启用 (当前 shell)
+source <(dmsql --completion bash)
+# 永久安装 (任选其一)
+dmsql --completion bash | sudo tee /usr/share/bash-completion/completions/dmsql >/dev/null
+dmsql --completion bash >> ~/.bashrc        # 然后重开 shell 或 source ~/.bashrc
 ```
 
 ### ⚠️ V$ 动态视图与 `$`

@@ -15,6 +15,8 @@ import { lookupDmpass } from './util/dmpass';
 import { parseVarAssignment } from './core/vars';
 import { installOutputEncodingHook, setOutputEncoding, decodeIn } from './core/encoding';
 import { renderServices } from './config/service-display';
+import { generateCompletion, type OptSpec, type ValueKind } from './shell-completion';
+import { PSET_KEYS } from './repl/completer';
 import type { OutputFormat, RenderOptions } from './core/types';
 
 const VERSION = '0.1.0';
@@ -40,6 +42,32 @@ async function readStdin(): Promise<string> {
 }
 
 const program = new Command();
+
+/**
+ * 由 commander 的 program.options 动态导出补全规格, 生成 shell 补全脚本.
+ * flag 随 option 增减自动同步; 仅对个别 flag 标注可枚举的取值类型.
+ */
+function buildCompletion(shell: string): string {
+  const fileLongs = new Set(['--file', '--output']);
+  const specs: OptSpec[] = program.options.map((o) => {
+    let value: ValueKind | undefined;
+    if (o.required || o.optional) {
+      if (o.argChoices && o.argChoices.length) value = 'choice';
+      else if (o.long === '--service') value = 'service';
+      else if (o.long && fileLongs.has(o.long)) value = 'file';
+      else if (o.long === '--pset') value = 'pset';
+      else value = 'plain';
+    }
+    return {
+      long: o.long ?? undefined,
+      short: o.short ?? undefined,
+      value,
+      choices: o.argChoices ?? undefined,
+    };
+  });
+  specs.push({ long: '--help' }); // -h 被 host 占用, 帮助只有长名, 不在 options 里
+  return generateCompletion(shell, specs, PSET_KEYS);
+}
 
 program
   .name('dmsql')
@@ -121,6 +149,11 @@ program
   .addOption(
     new Option('--list-services', 'list configured services from config, then exit')
       .default(false)
+      .helpGroup('General options')
+  )
+  .addOption(
+    new Option('--completion <shell>', 'print a shell completion script, then exit (bash)')
+      .choices(['bash'])
       .helpGroup('General options')
   )
   .addOption(
@@ -207,7 +240,7 @@ Control variables (set with -v/--set or \\set in REPL; affect execution):
 Environment:
   DMHOST DMPORT DMUSER DMPASSWORD DMSCHEMA   connection defaults (psql PG* analogs)
   DMDATABASE          compat fallback, mapped to schema (DM has no separate database)
-  DMSQL_ENCODING      output byte encoding (default gb18030; e.g. gb18030 or utf8)
+  DMSQL_ENCODING      output byte encoding (default utf8; e.g. gb18030 or utf8)
   DMPASSFILE          password file path (default ~/.dmpass)
   DMSQLRC             REPL startup script path (default ~/.dmsqlrc)
   EDITOR / VISUAL     editor launched by \\e
@@ -226,7 +259,13 @@ Notes:
 `
   )
   .action(async (schemaArg, username, opts) => {
-    // 输出字节编码: 默认 gb18030; DMSQL_ENCODING 可启动预置.
+    // --completion: 打印 shell 补全脚本后退出 (不连库/不读 config, 不经编码 hook)
+    if (opts.completion) {
+      process.stdout.write(buildCompletion(opts.completion as string));
+      process.exit(0);
+    }
+
+    // 输出字节编码: 默认 utf8; DMSQL_ENCODING 可启动预置.
     installOutputEncodingHook();
     if (process.env.DMSQL_ENCODING) {
       try {
