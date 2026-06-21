@@ -20,6 +20,7 @@ import {
   listTablespaces,
   listPrivileges,
   listParameters,
+  listMviews,
   showView,
   showFunction,
 } from './catalog';
@@ -33,7 +34,7 @@ export interface MetaContext {
 export type MetaResult =
   | { type: 'query'; sql: string }
   | { type: 'describe'; owner: string; name: string; verbose: boolean }
-  | { type: 'source'; sql: string }
+  | { type: 'source'; sql: string; verbose?: boolean }
   | { type: 'text'; text: string }
   | { type: 'quit' };
 
@@ -74,6 +75,8 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
       return { type: 'query', sql: listTables(parsePattern(arg, defOwner), verbose) };
     case 'dv':
       return { type: 'query', sql: listViews(parsePattern(arg, defOwner)) };
+    case 'dm':
+      return { type: 'query', sql: listMviews(parsePattern(arg, defOwner), verbose) };
     case 'di':
       return { type: 'query', sql: listIndexes(parsePattern(arg, defOwner)) };
     case 'df':
@@ -93,6 +96,7 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
       return {
         type: 'source',
         sql: showView(dot >= 0 ? arg.slice(0, dot) : owner, dot >= 0 ? arg.slice(dot + 1) : arg),
+        verbose, // \sv+ 带行号
       };
     }
     case 'sf': {
@@ -101,6 +105,7 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
       return {
         type: 'source',
         sql: showFunction(dot >= 0 ? arg.slice(0, dot) : owner, dot >= 0 ? arg.slice(dot + 1) : arg),
+        verbose, // \sf+ 带行号
       };
     }
     case 'd': {
@@ -145,6 +150,9 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'w':
     case 's':
     case 'o':
+    case 'a':
+    case 't':
+    case 'f':
     case 'watch':
       throw new Error(interactiveOnlyMessage(cmd));
     default:
@@ -160,6 +168,9 @@ function interactiveOnlyMessage(cmd: string): string {
     pset: 'use -P key=value',
     timing: 'use --echo-queries or app-side timing if needed',
     x: 'use -P expanded=on|off|auto',
+    a: 'use -A / -P format=unaligned',
+    t: 'use -t / -P tuples_only=on',
+    f: 'use -F <sep> / -P fieldsep=<sep>',
   };
   const hint = hints[cmd];
   return `\\${cmd} is interactive-only (REPL)${hint ? `; in non-interactive mode ${hint}` : ''}`;
@@ -178,6 +189,7 @@ function helpText(): string {
     '  \\du               list users',
     '  \\dt[+S] [pat]     list tables (+ comments, S all schemas)',
     '  \\dv [pat]         list views',
+    '  \\dm[+] [pat]      list materialized views (dmsql: ALL_MVIEWS)',
     '  \\di [pat]         list indexes',
     '  \\df [pat]         list functions/procedures',
     '  \\ds [pat]         list sequences',
@@ -186,8 +198,8 @@ function helpText(): string {
     '  \\db[+] [pat]      list tablespaces (+ files/size) (dmsql: DBA_TABLESPACES)',
     '  \\dp / \\z [pat]    list object access privileges (dmsql: DBA_TAB_PRIVS)',
     '  \\dconfig [pat]    list server parameters (dmsql: V$PARAMETER)',
-    '  \\sv <view>        show view definition',
-    '  \\sf <func>        show function/procedure source',
+    '  \\sv[+] <view>     show view definition (+ : with line numbers)',
+    '  \\sf[+] <func>     show function/procedure source (+ : with line numbers)',
     '  \\conninfo         current connection info',
     '  \\encoding [enc]   show/switch output byte encoding (default utf8; e.g. gb18030; env DMSQL_ENCODING)',
     '  \\dservice [name]  list configured services or one service (dmsql-specific)',
@@ -214,6 +226,8 @@ function helpText(): string {
     '  \\watch [sec]      re-run last query every sec (Ctrl-C to stop)',
     '  \\timing [on|off]  toggle execution timing',
     '  \\x [on|off|auto]  expanded display (auto = only when row too wide)',
+    '  \\a / \\t           toggle unaligned format / tuples-only (psql aliases)',
+    '  \\f [char]         show/set field separator for unaligned output',
     '  \\pset key [val]   set a print option (keys below):',
     '      format        aligned|force-aligned|wrapped|unaligned|csv|tsv|json',
     '      columns       <int>  target width for wrapped/auto-wrap (0 = terminal; many-column tables may expand)',

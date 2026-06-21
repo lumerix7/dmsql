@@ -12,11 +12,12 @@ export const SQL_KEYWORDS = [
 ];
 
 export const META_COMMANDS = [
-  '\\l', '\\dn', '\\du', '\\dt', '\\dv', '\\di', '\\df', '\\ds', '\\d', '\\d+',
+  '\\l', '\\dn', '\\du', '\\dt', '\\dv', '\\dm', '\\di', '\\df', '\\ds', '\\d', '\\d+',
   '\\db', '\\dp', '\\z', '\\dconfig',
   '\\sf', '\\sv',
   '\\conninfo', '\\encoding', '\\timing', '\\x', '\\pset', '\\set', '\\unset', '\\prompt', '\\getenv', '\\setenv', '\\c', '\\cservice', '\\dservice', '\\i', '\\ir', '\\e', '\\password',
   '\\g', '\\gx', '\\gexec', '\\gset', '\\gdesc', '\\p', '\\r', '\\w', '\\s', '\\o', '\\watch',
+  '\\a', '\\t', '\\f',
   '\\if', '\\elif', '\\else', '\\endif',
   '\\!', '\\cd', '\\echo', '\\qecho', '\\warn',
   '\\?', '\\q',

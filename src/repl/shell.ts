@@ -16,7 +16,7 @@ import chalk from 'chalk';
 import { Connection } from '../core/connection';
 import { runStatement } from '../core/query-engine';
 import { splitWithRemainder, splitStatements } from '../core/sql-splitter';
-import { extractItems, MAX_INCLUDE_DEPTH } from '../runner';
+import { extractItems, writeSource, MAX_INCLUDE_DEPTH } from '../runner';
 import { CliError } from '../core/error-mapper';
 import { renderResult } from '../render';
 import { runMeta } from '../meta/registry';
@@ -603,6 +603,32 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           process.stdout.write(chalk.gray(r.message + '\n'));
           return false;
         }
+        case 'a': {
+          // \a: 在 aligned 与 unaligned 间切换 (对齐 psql; 非 aligned 格式统一切到 aligned)
+          const next = render.format === 'aligned' ? 'unaligned' : 'aligned';
+          const r = applyPset(render, 'format', next);
+          render = r.render;
+          process.stdout.write(chalk.gray(r.message + '\n'));
+          return false;
+        }
+        case 't': {
+          // \t: 切换 tuples_only (= \pset tuples_only, 无值即 toggle)
+          const r = applyPset(render, 'tuples_only', undefined);
+          render = r.render;
+          process.stdout.write(chalk.gray(r.message + '\n'));
+          return false;
+        }
+        case 'f': {
+          // \f [char]: 无参显示当前字段分隔符; 有参设之 (= \pset fieldsep)
+          if (arg === undefined) {
+            process.stdout.write(chalk.gray(describePset(render, 'fieldsep') + '\n'));
+            return false;
+          }
+          const r = applyPset(render, 'fieldsep', arg);
+          render = r.render;
+          process.stdout.write(chalk.gray(r.message + '\n'));
+          return false;
+        }
         case 'set':
         case 'unset': {
           // \set [name [value]] / \unset name -- 本地变量, 不送 DB
@@ -697,16 +723,9 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           await ensureOpen();
           const result = await runStatement(conn, r.sql, [], undefined, true);
           if (r.type === 'source') {
-            // \sf / \sv: 单列文本逐行原样输出 (受 \o 影响, 接入分页)
+            // \sf / \sv: 单列文本输出 (+ 变体带行号; 受 \o 影响, 接入分页) ; 复用 runner.writeSource
             if (result.kind === 'query') {
-              await paged(async (o) => {
-                let any = false;
-                for await (const row of result.rows) {
-                  o.write(String(Object.values(row)[0] ?? ''));
-                  any = true;
-                }
-                o.write(any ? '\n' : '-- not found\n');
-              }, qout());
+              await paged((o) => writeSource(result, o, r.verbose), qout());
             }
           } else if (result.kind === 'query') {
             await paged((o) => renderResult(result, rr, o), qout());

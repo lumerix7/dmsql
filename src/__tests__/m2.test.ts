@@ -126,7 +126,7 @@ describe('runMeta 分派', () => {
     expect(() => runMeta('\\x', ctx)).toThrow(/interactive-only/);
   });
   it('REPL 缓冲类命令在非交互下抛 interactive-only', () => {
-    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\w f', '\\s', '\\o', '\\watch', '\\i file.sql', '\\e']) {
+    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\w f', '\\s', '\\o', '\\watch', '\\i file.sql', '\\e', '\\a', '\\t', '\\f ,']) {
       expect(() => runMeta(c, ctx)).toThrow(/interactive-only/);
     }
   });
@@ -181,7 +181,24 @@ describe('runMeta 分派', () => {
     if (r.type === 'source') {
       expect(r.sql).toContain('ALL_VIEWS');
       expect(r.sql).toContain("VIEW_NAME = 'MYVIEW'");
+      expect(r.verbose).toBe(false);
     }
+  });
+  it('\\sv+ / \\sf+ 带 verbose 标志 (源码加行号)', () => {
+    const v = runMeta('\\sv+ myview', ctx);
+    const f = runMeta('\\sf+ myfunc', ctx);
+    expect(v.type === 'source' && v.verbose).toBe(true);
+    expect(f.type === 'source' && f.verbose).toBe(true);
+  });
+  it('\\dm 生成 ALL_MVIEWS 查询; \\dm+ 附刷新方式', () => {
+    const r = runMeta('\\dm', ctx);
+    expect(r.type).toBe('query');
+    if (r.type === 'query') {
+      expect(r.sql).toContain('ALL_MVIEWS');
+      expect(r.sql).not.toContain('Method');
+    }
+    const rv = runMeta('\\dm+', ctx);
+    if (rv.type === 'query') expect(rv.sql).toContain('Method');
   });
   it('\\sf 返回 source 类型, 按 LINE 排序', () => {
     const r = runMeta('\\sf sys.myfunc', ctx);

@@ -236,6 +236,19 @@ export function listParameters(p: Pattern): string {
   );
 }
 
+/** \dm 物化视图 (DM 映射 ALL_MVIEWS; verbose=\dm+ 附刷新方式/失效状态) */
+export function listMviews(p: Pattern, verbose = false): string {
+  const extra = verbose
+    ? `, REFRESH_METHOD AS "Method", DECODE(STALENESS, NULL, '', STALENESS) AS "Staleness"`
+    : '';
+  return (
+    `SELECT OWNER AS "Schema", MVIEW_NAME AS "Name", REFRESH_MODE AS "Refresh"${extra} ` +
+    `FROM ALL_MVIEWS ` +
+    `WHERE OWNER LIKE '${p.owner}' AND MVIEW_NAME LIKE '${p.like}' ` +
+    `ORDER BY OWNER, MVIEW_NAME`
+  );
+}
+
 /**
  * \encoding 信息: 客户端输出编码 (dmsql 写 stdout 的字节编码, 运行时可切) +
  * 库字符集 (查 SF_GET_UNICODE_FLAG: 0=GB18030, 1=UTF-8, 2=EUC-KR) .

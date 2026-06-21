@@ -236,7 +236,7 @@ export async function run(opts: RunOptions): Promise<number> {
           if (echoHidden) process.stderr.write(chalk.gray(r.sql + '\n'));
           await ensureOpen();
           const result = await runStatement(conn, r.sql, [], undefined, autoCommit);
-          if (r.type === 'source') await writeSource(result, out);
+          if (r.type === 'source') await writeSource(result, out, r.verbose);
           else if (result.kind === 'query') await renderResult(result, opts.render, out);
           continue;
         }
@@ -333,18 +333,30 @@ function resolveIncludeFile(file: string, sourceFile: string | undefined, relati
  * 输出 \sf / \sv 的源码: 结果是单列文本 (视图一行 / 函数按行多行) ,
  * 逐行原样拼接 (ALL_SOURCE 各行自带换行) , 无表格装饰.
  */
-async function writeSource(
+export async function writeSource(
   result: Awaited<ReturnType<typeof runStatement>>,
-  out: NodeJS.WritableStream
+  out: NodeJS.WritableStream,
+  verbose = false
 ): Promise<void> {
   if (result.kind !== 'query') return;
+  let text = '';
   let any = false;
   for await (const row of result.rows) {
-    const v = Object.values(row)[0];
-    out.write(String(v ?? ''));
+    text += String(Object.values(row)[0] ?? '');
     any = true;
   }
-  out.write(any ? '\n' : '-- not found\n');
+  if (!any) {
+    out.write('-- not found\n');
+    return;
+  }
+  out.write(verbose ? numberSourceLines(text) : text + '\n');
+}
+
+/** \sf+ / \sv+: 给源码每行加左对齐行号 (对齐 psql 的带行号视图) */
+function numberSourceLines(text: string): string {
+  const lines = text.replace(/\n$/, '').split('\n');
+  const width = String(lines.length).length;
+  return lines.map((l, i) => `${String(i + 1).padStart(width)}  ${l}`).join('\n') + '\n';
 }
 
 function printError(error: unknown, verbose: boolean): void {

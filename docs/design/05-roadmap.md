@@ -51,10 +51,11 @@
 - [x] `ON_ERROR_STOP`: 默认出错继续 (对齐 psql, 退出码仍为 1); `on` 或 `-1` 时首错即停
 - [x] `-e` / `--echo-queries` (`ECHO=queries`) , `-E` / `--echo-hidden` (`ECHO_HIDDEN`); 回显走 stderr
 - [x] 高频客户端命令: `\g` `\gx` `\gset` `\gdesc` `\p` `\r` `\w` `\s` `\o` `\!` `\cd` `\echo` `\qecho` `\warn` `\watch`
+- [x] psql 格式短别名 (REPL): `\a` (切 unaligned) / `\t` (切 tuples-only) / `\f [char]` (字段分隔符) -- 映射现有 `\pset` 项
 - [x] 变量/交互: `\prompt [text] name` (读一行入变量) ; `\getenv name envvar` / `\setenv envvar [val]` (环境变量 ↔ `:var`)
 - [x] 结果管道: `\o |cmd` / `\g |cmd` 把查询结果 pipe 给 shell 命令 (less/jq/wc, 经 `sh -c`, 同 `\!` 信任级)
 - [x] 终端字节编码: `\encoding [enc]` 查看/切换 (默认 `utf8` 适配现代终端, Windows 老 cmd 用 `DMSQL_ENCODING=gb18030`/`\encoding gb18030`) ; 输出收口 stdout/stderr 一处拦截转码, 非交互输入 (`-f`/stdin/`\i`) 按同一编码解码 (iconv-lite) ; 非 psql 的 client_encoding 而是"读写终端的字节编码"; REPL 交互输入受 Node readline 限制仍 utf8 (已知局限) (`src/core/encoding.ts`)
-- [x] 对象内省: `\ds` `\sf` `\sv` `\dt+` `\dtS` (CLOB 定义经全局 `fetchAsString` 转字符串) ; `\db[+]` 表空间 (DBA_TABLESPACES/DBA_DATA_FILES) ; `\dp`/`\z` 对象权限 (DBA_TAB_PRIVS) ; `\dconfig` 参数 (V$PARAMETER)
+- [x] 对象内省: `\ds` `\sf[+]` `\sv[+]` `\dt+` `\dtS` (CLOB 定义经全局 `fetchAsString` 转字符串; `+` 源码带行号) ; `\dm[+]` 物化视图 (ALL_MVIEWS) ; `\db[+]` 表空间 (DBA_TABLESPACES/DBA_DATA_FILES) ; `\dp`/`\z` 对象权限 (DBA_TAB_PRIVS) ; `\dconfig` 参数 (V$PARAMETER)
 - [x] `.dmsqlrc` 启动脚本 (对齐 `.psqlrc`, 支持 `$DMSQLRC` 覆盖)
 - [x] `\d <pat>` 多区块增强 + 通配 (对齐 psql) : 解析匹配的表/视图, 逐个输出 列 + Indexes + Primary key + Foreign-key + Check (空区块跳过, `src/meta/describe.ts`)
 - [x] 脚本流程控制: `\if`/`\elif`/`\else`/`\endif` 条件块 (两路通用, `src/core/cond.ts`) ; `\gexec` 把结果每格当 SQL 执行 (REPL-only, 同 `\g` 家族)
