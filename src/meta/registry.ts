@@ -21,6 +21,8 @@ import {
   listPrivileges,
   listParameters,
   listMviews,
+  listSessions,
+  listLocks,
   showView,
   showFunction,
 } from './catalog';
@@ -90,6 +92,10 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
       return { type: 'query', sql: listPrivileges(parsePattern(arg, defOwner)) };
     case 'dconfig':
       return { type: 'query', sql: listParameters(parsePattern(arg, defOwner)) };
+    case 'sessions':
+      return { type: 'query', sql: listSessions(verbose) };
+    case 'locks':
+      return { type: 'query', sql: listLocks(verbose) };
     case 'sv': {
       if (!arg) throw new Error('\\sv requires a view name');
       const dot = arg.indexOf('.');
@@ -198,6 +204,8 @@ function helpText(): string {
     '  \\db[+] [pat]      list tablespaces (+ files/size) (dmsql: DBA_TABLESPACES)',
     '  \\dp / \\z [pat]    list object access privileges (dmsql: DBA_TAB_PRIVS)',
     '  \\dconfig [pat]    list server parameters (dmsql: V$PARAMETER)',
+    '  \\sessions[+]      list sessions (dmsql: V$SESSIONS; + : trx/login/last-activity)',
+    '  \\locks[+]         list contended locks (dmsql: V$LOCK/V$TRX; + : all locks + ids)',
     '  \\sv[+] <view>     show view definition (+ : with line numbers)',
     '  \\sf[+] <func>     show function/procedure source (+ : with line numbers)',
     '  \\conninfo         current connection info',

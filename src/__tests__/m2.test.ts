@@ -200,6 +200,36 @@ describe('runMeta 分派', () => {
     const rv = runMeta('\\dm+', ctx);
     if (rv.type === 'query') expect(rv.sql).toContain('Method');
   });
+  it('\\sessions 生成 V$SESSIONS 查询; \\sessions+ 附事务/时间', () => {
+    const r = runMeta('\\sessions', ctx);
+    expect(r.type).toBe('query');
+    if (r.type === 'query') {
+      expect(r.sql).toContain('V$SESSIONS');
+      expect(r.sql).toContain('SUBSTR'); // 非详细: SQL 截断
+      expect(r.sql).not.toContain('Last activity');
+    }
+    const rv = runMeta('\\sessions+', ctx);
+    if (rv.type === 'query') {
+      expect(rv.sql).toContain('Last activity');
+      expect(rv.sql).not.toContain('SUBSTR'); // 详细: 全量 SQL
+    }
+  });
+  it('\\locks 默认仅列争用锁 (滤 IS); \\locks+ 显示全部并附表号/线程', () => {
+    const r = runMeta('\\locks', ctx);
+    expect(r.type).toBe('query');
+    if (r.type === 'query') {
+      expect(r.sql).toContain('V$LOCK');
+      expect(r.sql).toContain('V$TRX');
+      expect(r.sql).toContain('DBA_OBJECTS'); // TABLE_ID 解析对象名
+      expect(r.sql).toContain("LMODE <> 'IS'"); // 非详细: 滤掉读意向锁噪音
+      expect(r.sql).not.toContain('Thread');
+    }
+    const rv = runMeta('\\locks+', ctx);
+    if (rv.type === 'query') {
+      expect(rv.sql).toContain('Thread');
+      expect(rv.sql).not.toContain("LMODE <> 'IS'"); // 详细: 不过滤
+    }
+  });
   it('\\sf 返回 source 类型, 按 LINE 排序', () => {
     const r = runMeta('\\sf sys.myfunc', ctx);
     expect(r.type).toBe('source');

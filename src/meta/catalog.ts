@@ -250,6 +250,49 @@ export function listMviews(p: Pattern, verbose = false): string {
 }
 
 /**
+ * \sessions 活动会话 (dmsql 映射 V$SESSIONS; verbose=\sessions+ 附事务/登录/最近活动时间, 全量 SQL)
+ * SQL_TEXT 折叠连续空白 (含换行) 避免破坏表格对齐; 非详细时截断到 60 字符.
+ * ACTIVE 会话排在前.
+ */
+export function listSessions(verbose = false): string {
+  const sqlCol = verbose
+    ? `REGEXP_REPLACE(SQL_TEXT, '[[:space:]]+', ' ')`
+    : `SUBSTR(REGEXP_REPLACE(SQL_TEXT, '[[:space:]]+', ' '), 1, 60)`;
+  const extra = verbose
+    ? `, TRX_ID AS "Trx", CREATE_TIME AS "Login", LAST_SEND_TIME AS "Last activity"`
+    : '';
+  return (
+    `SELECT SESS_ID AS "Session", USER_NAME AS "User", STATE AS "State", ` +
+    `CLNT_IP AS "Client", CLNT_TYPE AS "App"${extra}, ${sqlCol} AS "Query" ` +
+    `FROM V$SESSIONS ORDER BY DECODE(STATE, 'ACTIVE', 0, 1), SESS_ID`
+  );
+}
+
+/**
+ * \locks 锁与事务等待 (dmsql 映射 V$LOCK + V$TRX + V$SESSIONS; TABLE_ID 解析为对象名).
+ * verbose=\locks+ 附 TABLE_ID/行号/线程. 被阻塞的排在前.
+ */
+export function listLocks(verbose = false): string {
+  const extra = verbose
+    ? `, L.TABLE_ID AS "Table id", L.ROW_IDX AS "Row", L.THRD_ID AS "Thread"`
+    : '';
+  // 非详细: 滤掉纯读意向锁 (IS) 噪音 - 仅留被阻塞的与写锁 (含查询自身对数据字典的 IS 锁);
+  // \locks+ 不过滤, 显示全部锁.
+  const filter = verbose ? '' : `WHERE (L.BLOCKED <> 0 OR L.LMODE <> 'IS') `;
+  return (
+    `SELECT L.TRX_ID AS "Trx", T.SESS_ID AS "Session", S.USER_NAME AS "User", ` +
+    `L.LTYPE AS "Type", L.LMODE AS "Mode", DECODE(L.BLOCKED, 0, '', 'YES') AS "Blocked", ` +
+    `O.OWNER AS "Schema", O.OBJECT_NAME AS "Object"${extra} ` +
+    `FROM V$LOCK L ` +
+    `LEFT JOIN V$TRX T ON T.ID = L.TRX_ID ` +
+    `LEFT JOIN V$SESSIONS S ON S.SESS_ID = T.SESS_ID ` +
+    `LEFT JOIN DBA_OBJECTS O ON O.OBJECT_ID = L.TABLE_ID ` +
+    filter +
+    `ORDER BY L.BLOCKED DESC, L.TRX_ID, O.OWNER, O.OBJECT_NAME`
+  );
+}
+
+/**
  * \encoding 信息: 客户端输出编码 (dmsql 写 stdout 的字节编码, 运行时可切) +
  * 库字符集 (查 SF_GET_UNICODE_FLAG: 0=GB18030, 1=UTF-8, 2=EUC-KR) .
  */
