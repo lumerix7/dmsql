@@ -12,7 +12,8 @@
 import type { Connection } from '../core/connection';
 import { runStatement } from '../core/query-engine';
 import type { Row } from '../core/types';
-import { toSqlLiteral } from './literal';
+import { toSqlLiteral, toCsvField } from './literal';
+import { csvEscape } from '../meta/copy';
 
 export interface DumpOptions {
   /** -n: include schema 通配 (可重复) */
@@ -35,6 +36,8 @@ export interface DumpOptions {
   ifNotExists: boolean;
   /** --disable-fk: 数据前 DISABLE 全部 FK, 数据后 ENABLE (解循环 FK / 自引用行序) */
   disableFk: boolean;
+  /** --copy: 数据用 \copy from stdin csv (回放更快/更小) 取代逐行 INSERT */
+  copy: boolean;
   /** 去 owner 限定 (默认 true, 利于迁移; CLI `--owner` 关闭) */
   noOwner: boolean;
   /** --target-schema: 脚本头 SET SCHEMA "<name>" */
@@ -395,12 +398,28 @@ async function dumpTableData(
   const cols = res.columns;
   const colList = cols.map((c) => `"${c.name}"`).join(', ');
   let count = 0;
-  for await (const row of res.rows) {
-    const values = cols.map((c) => toSqlLiteral((row as Row)[c.name], c.dbTypeName)).join(', ');
-    out.write(`INSERT INTO ${ref} (${colList}) VALUES (${values});\n`);
-    count++;
+  if (opts.copy) {
+    // --copy: \copy from stdin csv (回放走 COPY, 更快/更小) . NULL 标记 \N (与列值碰撞极罕见, 见限制) .
+    out.write(`\\copy ${ref} (${colList}) from stdin csv null '\\N'\n`);
+    for await (const row of res.rows) {
+      const line = cols
+        .map((c) => {
+          const f = toCsvField((row as Row)[c.name], c.dbTypeName);
+          return f === null ? '\\N' : csvEscape(f, ',');
+        })
+        .join(',');
+      out.write(line + '\n');
+      count++;
+    }
+    out.write('\\.\n\n');
+  } else {
+    for await (const row of res.rows) {
+      const values = cols.map((c) => toSqlLiteral((row as Row)[c.name], c.dbTypeName)).join(', ');
+      out.write(`INSERT INTO ${ref} (${colList}) VALUES (${values});\n`);
+      count++;
+    }
+    if (count > 0) out.write('\n');
   }
-  if (count > 0) out.write('\n');
   if (opts.verbose) process.stderr.write(`dmdump:   ${count} row(s) from ${t.owner}.${t.name}\n`);
 }
 

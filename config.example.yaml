@@ -30,6 +30,7 @@ services:
 #   ifExists: true         # 配合 clean 用 IF EXISTS
 #   ifNotExists: false     # CREATE TABLE/SEQUENCE IF NOT EXISTS (幂等建; 与 clean 互斥)
 #   disableFk: false       # 数据前 DISABLE 全部 FK, 数据后 ENABLE (解循环 FK / 自引用行序)
+#   copy: false            # 数据用 \copy from stdin csv (回放更快/更小) 取代逐行 INSERT
 #   targetSchema: ''       # 注入 SET SCHEMA "<name>"; 空=不注入
 
 # REPL 历史保留条数 (默认 500; 对齐 psql HISTSIZE, 亦可 \set HISTSIZE / -v HISTSIZE= 覆盖)

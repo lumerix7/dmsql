@@ -66,23 +66,59 @@ export const MAX_INCLUDE_DEPTH = 64;
 
 type Item =
   | { kind: 'sql' | 'meta'; text: string; sourceFile?: string; depth?: number }
-  | { kind: 'meta-sql'; text: string; sql: string; sqlCount: number; sourceFile?: string; depth?: number };
+  | { kind: 'meta-sql'; text: string; sql: string; sqlCount: number; sourceFile?: string; depth?: number }
+  | { kind: 'copy-stdin'; text: string; data: string; sourceFile?: string; depth?: number };
+
+/** 去掉 --行注释 与 块注释 后是否只剩空白 (仅用于 flush 的空语句判定, 不改原文) */
+function isBlankOrCommentOnly(sql: string): boolean {
+  return (
+    sql
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/--[^\n]*/g, ' ')
+      .trim() === ''
+  );
+}
+
+/** \copy ... from stdin? (脚本内联数据模式; 解析失败按非内联处理) */
+function isCopyFromStdin(meta: string): boolean {
+  if (!isCopyCommand(meta)) return false;
+  try {
+    const spec = parseCopy(meta);
+    return spec.direction === 'from' && spec.file.toLowerCase() === 'stdin';
+  } catch {
+    return false;
+  }
+}
 
 /** 把来源拆成有序的 SQL / 元命令条目 (元命令以行为单位)  */
 export function extractItems(sources: SourceInput[]): Item[] {
   const items: Item[] = [];
   let sqlBuf = '';
   const flush = (sourceFile?: string) => {
-    for (const sql of splitStatements(sqlBuf)) items.push({ kind: 'sql', text: sql, sourceFile });
+    // 跳过纯注释/空白语句: splitStatements 对 "-- 注释" 会返回该注释串, 直接发给 DB 会解析报错.
+    // 这在元命令 (如 \copy) 紧跟头部注释时会触发 (dmdump --data-only --copy 无 SET SCHEMA) .
+    for (const sql of splitStatements(sqlBuf)) {
+      if (!isBlankOrCommentOnly(sql)) items.push({ kind: 'sql', text: sql, sourceFile });
+    }
     sqlBuf = '';
   };
   for (const src of sources) {
     const text = typeof src === 'string' ? src : src.text;
     const sourceFile = typeof src === 'string' ? undefined : src.file;
-    for (const line of text.split('\n')) {
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       if (isMetaCommand(line)) {
         const meta = line.trim();
-        if (isQueryToolCommand(meta)) {
+        // 内联 \copy ... from stdin: 吞掉后续行作为数据, 直到独占一行的 \. (对齐 psql COPY)
+        if (isCopyFromStdin(meta)) {
+          flush(sourceFile);
+          const dataLines: string[] = [];
+          i++;
+          for (; i < lines.length && lines[i].trim() !== '\\.'; i++) dataLines.push(lines[i]);
+          // 循环停在 \. 行 (或越界); for 的 i++ 会跳过 \.
+          items.push({ kind: 'copy-stdin', text: meta, data: dataLines.join('\n'), sourceFile });
+        } else if (isQueryToolCommand(meta)) {
           // 对齐 psql: 已用 ; 结束的语句照常执行; 仅尾部未结束的缓冲喂给 \gset/\gdesc.
           const { statements, remainder } = splitWithRemainder(sqlBuf);
           sqlBuf = '';
@@ -146,6 +182,13 @@ export async function run(opts: RunOptions): Promise<number> {
           continue;
         }
         if (!cond.executing()) continue;
+        // 内联 \copy ... from stdin: 用 extractItems 吞下的脚本数据 (item.data) , 不读 process.stdin
+        if (item.kind === 'copy-stdin') {
+          await ensureOpen();
+          const msg = await runCopy(conn, parseCopy(item.text), autoCommit, { inlineData: item.data });
+          if (!opts.quiet) process.stderr.write(chalk.gray(msg + '\n'));
+          continue;
+        }
         if (item.kind === 'meta') {
           const text = item.text;
           // \copy 需要执行上下文 (连接 + 文件 IO) , 单独处理

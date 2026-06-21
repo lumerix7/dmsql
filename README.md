@@ -264,16 +264,18 @@ dmdump --service prod --target-schema DEV   # 脚本头注入 SET SCHEMA "DEV"
 dmdump --service prod -c --if-exists        # 回放前 DROP ... IF EXISTS (反序, 子表先)
 dmdump --service prod --if-not-exists       # CREATE TABLE/SEQUENCE IF NOT EXISTS (幂等建)
 dmdump --service prod --disable-fk          # 数据前 DISABLE FK, 数据后 ENABLE (循环/自引用 FK)
+dmdump --service prod --copy                # 数据用 \copy from stdin csv (回放更快/更小)
 dmdump --service prod -f backup.sql         # 写文件 (-f 是输出文件)
 
 dmsql  --service dev -f backup.sql          # 回放 (无 dmrestore)
 ```
 
 - 连接 flag 与位置参数复用 `dmsql` (`-h -p -U -W -w --schema --service` + `[schema] [username]`); 密码同样绝不上命令行.
-- 对象选择 `-n`/`-N`/`-t`/`-T` (均可重复, 通配; `-t` 支持 `owner.name`); 内容 `--schema-only`/`--data-only`/`-c|--clean`(+`--if-exists`)/`--if-not-exists`/`--disable-fk`/`--owner`/`--target-schema`; 输出 `-f`/`-F plain`/`-v`. 完整清单: `dmdump -?`.
+- 对象选择 `-n`/`-N`/`-t`/`-T` (均可重复, 通配; `-t` 支持 `owner.name`); 内容 `--schema-only`/`--data-only`/`-c|--clean`(+`--if-exists`)/`--if-not-exists`/`--disable-fk`/`--copy`/`--owner`/`--target-schema`; 输出 `-f`/`-F plain`/`-v`. 完整清单: `dmdump -?`.
 - **owner**: 默认去掉 owner 限定 (利于迁移, 对齐 `pg_dump --no-owner` 精神); 用 `--owner` 保留 `"OWNER"."TABLE"`.
-- **dump 默认可配**: config.yaml 顶层 `dump:` (全局) 或 `services.<name>.dump:` (per-service 覆盖) 可设 `owner`/`clean`/`ifExists`/`ifNotExists`/`disableFk`/`targetSchema` 默认; 优先级 **CLI flag > service.dump > 全局 dump > 内置默认**, 本次想关掉用 `--no-clean`/`--no-owner`/`--no-if-exists`/`--no-if-not-exists`/`--no-disable-fk`. 对象选择与 schema-only/data-only 仍每次指定 (对齐 pg_dump).
+- **dump 默认可配**: config.yaml 顶层 `dump:` (全局) 或 `services.<name>.dump:` (per-service 覆盖) 可设 `owner`/`clean`/`ifExists`/`ifNotExists`/`disableFk`/`copy`/`targetSchema` 默认; 优先级 **CLI flag > service.dump > 全局 dump > 内置默认**, 本次想关掉用 `--no-clean`/`--no-owner`/`--no-if-exists`/`--no-if-not-exists`/`--no-disable-fk`/`--no-copy`. 对象选择与 schema-only/data-only 仍每次指定 (对齐 pg_dump).
 - **`--disable-fk`**: 数据前 `ALTER TABLE ... DISABLE CONSTRAINT`, 数据后 `ENABLE` (ENABLE 会重校验). 用于**循环 FK** (A↔B) 与**自引用行序** (子行物理序在父行前) 拓扑排序覆盖不了的情况; 默认关.
+- **`--copy`**: 数据用 `\copy <表> (列) from stdin csv` + 内联 CSV + `\.` (对齐 pg_dump 的 COPY, 单文件, 回放更快/更小) 取代逐行 INSERT; 默认关. 值按列类型转 CSV 文本 (日期/时间戳 ISO, BLOB hex, NULL→`\N`), 回放靠 DM 字符串 bind 隐式转换. **限制**: 文本字段含独占一行的 `\.` 或字面值 `\N` 会与 COPY 协议冲突 (极罕见; 此类数据用默认 INSERT).
 - 字面量按列类型精确转义 (数值不加引号 / 字符引号 / `TO_DATE`·`TO_TIMESTAMP` / `HEXTORAW`).
 - 脚本头**仅注释 + 可选 `SET SCHEMA`** (无 `\set`/无时间戳 → 纯 SQL 最可移植, 同输入同输出便于 diff); 回放要"遇错即停"加 `dmsql -v ON_ERROR_STOP=on -f`.
 - 注意 **DM 的 DDL 自动提交**: 含 DDL 的回放无法整体回滚; 仅 `--data-only` 进已存在的表才能配 `dmsql -1` 原子.

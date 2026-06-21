@@ -17,6 +17,8 @@ export interface CopySpec {
   direction: 'to' | 'from';
   /** 表名, 或 (查询) */
   source: string;
+  /** 显式列清单 (对齐 psql `\copy t (c1, c2) from ...`) ; 原样保留引号/大小写 */
+  columns?: string[];
   file: string;
   format: 'csv' | 'tsv';
   header: boolean;
@@ -29,6 +31,8 @@ export interface CopySpec {
 export interface CopyIO {
   stdin?: NodeJS.ReadableStream;
   stdout?: NodeJS.WritableStream;
+  /** 内联 copy 数据 (脚本里 \copy from stdin 后续行到 \.; 优先于 stdin 流) */
+  inlineData?: string;
 }
 
 export function isCopyCommand(input: string): boolean {
@@ -51,6 +55,19 @@ export function parseCopy(input: string): CopySpec {
     if (!m) throw new Error('\\copy: missing source');
     source = m[1];
     s = m[2].trim();
+  }
+
+  // 可选列清单: table (c1, c2, ...) - 仅表 (非查询) 适用; 原样保留 (含引号)
+  let columns: string[] | undefined;
+  if (!source.startsWith('(') && s.startsWith('(')) {
+    const close = matchParen(s);
+    if (close === -1) throw new Error('\\copy: unbalanced parentheses in column list');
+    columns = s
+      .slice(1, close)
+      .split(',')
+      .map((c) => c.trim())
+      .filter((c) => c.length > 0);
+    s = s.slice(close + 1).trim();
   }
 
   // 方向 to|from
@@ -93,7 +110,7 @@ export function parseCopy(input: string): CopySpec {
     throw new Error('\\copy: delimiter must be a single character');
   }
 
-  return { direction, source, file, format, header, delimiter, nullStr };
+  return { direction, source, columns, file, format, header, delimiter, nullStr };
 }
 
 /** \copy 默认分隔符: csv ',' / tsv '\t'; spec.delimiter 覆盖 */
@@ -110,12 +127,15 @@ export async function runCopy(
 ): Promise<string> {
   return spec.direction === 'to'
     ? copyTo(conn, spec, io.stdout ?? process.stdout)
-    : copyFrom(conn, spec, autoCommit, io.stdin ?? process.stdin);
+    : copyFrom(conn, spec, autoCommit, io.stdin ?? process.stdin, io.inlineData);
 }
 
 export function assertCopyAllowedInRepl(spec: CopySpec): void {
   if (spec.direction === 'from' && spec.file.toLowerCase() === 'stdin') {
-    throw new Error('\\copy ... from stdin is only supported in non-interactive mode; use a file in REPL');
+    throw new Error(
+      '\\copy ... from stdin needs inline data (data lines + \\.): run a script via -f or \\i, ' +
+        'or use a file path in REPL; not supported when typed directly at the prompt'
+    );
   }
 }
 
@@ -161,19 +181,23 @@ async function copyFrom(
   conn: Connection,
   spec: CopySpec,
   autoCommit: boolean,
-  stdin: NodeJS.ReadableStream
+  stdin: NodeJS.ReadableStream,
+  inlineData?: string
 ): Promise<string> {
   if (spec.source.startsWith('(')) throw new Error('\\copy ... from requires a table, not a query');
   const delim = copyDelim(spec);
-  const text = spec.file.toLowerCase() === 'stdin'
-    ? await readStream(stdin)
-    : fs.readFileSync(spec.file, 'utf8');
+  // stdin 源: 优先用脚本内联数据 (\copy from stdin ... \.) , 否则读 stdin 流 (管道)
+  const text =
+    spec.file.toLowerCase() === 'stdin'
+      ? (inlineData ?? (await readStream(stdin)))
+      : fs.readFileSync(spec.file, 'utf8');
   const rows = spec.format === 'tsv' ? parseTsv(text, delim) : parseCsv(text, delim);
 
-  let columns: string[] | undefined;
+  // 列来源: 显式 \copy t (c1,c2) 优先; 否则 header 行; header 行无论如何都跳过
+  let columns: string[] | undefined = spec.columns;
   let data = rows;
   if (spec.header && rows.length > 0) {
-    columns = rows[0];
+    if (!columns) columns = rows[0];
     data = rows.slice(1);
   }
   const colClause = columns ? ` (${columns.join(', ')})` : '';
@@ -213,7 +237,7 @@ function matchParen(s: string): number {
 }
 
 /** CSV 字段转义: 含分隔符/引号/换行时加引号并把 " 转义为 "" */
-function csvEscape(field: string, delim: string): string {
+export function csvEscape(field: string, delim: string): string {
   if (field.includes(delim) || /["\n\r]/.test(field)) {
     return `"${field.replace(/"/g, '""')}"`;
   }

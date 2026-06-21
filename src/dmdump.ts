@@ -138,6 +138,12 @@ program
   .addOption(
     new Option('--no-disable-fk', 'override config dump.disableFk').helpGroup('Output content')
   )
+  .addOption(
+    new Option('--copy', 'dump data as \\copy from stdin csv (faster/smaller replay than INSERTs)').helpGroup(
+      'Output content'
+    )
+  )
+  .addOption(new Option('--no-copy', 'override config dump.copy (use INSERTs)').helpGroup('Output content'))
   // owner 限定默认关闭 (利于迁移) ; --owner 保留 "OWNER"."TABLE", --no-owner 覆盖 config 关掉.
   .addOption(
     new Option('--owner', 'keep owner-qualified names "OWNER"."TABLE" (default: dropped)').helpGroup(
@@ -251,6 +257,7 @@ Environment:
     let ifNotExists = Boolean(opts.ifNotExists ?? cfg.ifNotExists);
     const owner = Boolean(opts.owner ?? cfg.owner);
     const disableFk = Boolean(opts.disableFk ?? cfg.disableFk);
+    const copy = Boolean(opts.copy ?? cfg.copy);
     const targetSchema = (opts.targetSchema ?? cfg.targetSchema) as string | undefined;
 
     // clean 与 if-not-exists 互斥: clean 已 DROP+CREATE, IF NOT EXISTS 无意义且语义冲突.
@@ -281,6 +288,7 @@ Environment:
       ifExists,
       ifNotExists,
       disableFk,
+      copy,
       // 默认 noOwner=true (利于迁移) ; owner=true 保留 owner 限定
       noOwner: !owner,
       targetSchema,

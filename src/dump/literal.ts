@@ -33,6 +33,31 @@ export function toSqlLiteral(val: unknown, colDbTypeName: string | undefined): s
   return stringLiteral(val);
 }
 
+/**
+ * 把单元格值转为 CSV 字段的**原始文本** (供 `\copy from stdin csv` 字符串 bind, DM 隐式转换).
+ * 与 toSqlLiteral 同样按列类型判, 但产出裸值 (无引号/TO_DATE/HEXTORAW):
+ *   日期/时间戳 → ISO 串, 二进制 → hex (无 0x 前缀, 大写) , 数值 → 原样, 字符 → 原样.
+ * 返回 `null` 表示 SQL NULL (调用方写 NULL 标记) ; 数值的 NaN/Inf/空串也归 null.
+ */
+export function toCsvField(val: unknown, colDbTypeName: string | undefined): string | null {
+  if (val === null || val === undefined) return null;
+  const t = (colDbTypeName ?? '').toUpperCase();
+  if (isBinaryType(t)) {
+    return Buffer.isBuffer(val)
+      ? val.toString('hex').toUpperCase()
+      : String(val).replace(/^0x/i, '').toUpperCase();
+  }
+  if (isTimestampType(t)) return val instanceof Date ? formatTimestamp(val) : String(val);
+  if (isDateType(t)) return val instanceof Date ? formatDateTime(val) : String(val);
+  if (isNumericType(t)) {
+    if (typeof val === 'bigint') return val.toString();
+    if (typeof val === 'number') return Number.isFinite(val) ? String(val) : null;
+    const s = String(val).trim();
+    return s === '' ? null : s;
+  }
+  return typeof val === 'string' ? val : String(val);
+}
+
 /** 字符串字面量: 单引号包裹, 内部 `'` → `''` */
 function stringLiteral(val: unknown): string {
   const s = typeof val === 'string' ? val : String(val);

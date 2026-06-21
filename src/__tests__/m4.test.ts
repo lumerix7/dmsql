@@ -21,6 +21,18 @@ describe('extractItems 多来源边界 (多个 -c) ', () => {
     const items = extractItems(['select 1; select 2']);
     expect(items.map((i) => i.text)).toEqual(['select 1', 'select 2']);
   });
+  it('内联 \\copy from stdin: 吞后续行到 \\. 作数据, 后续 SQL 仍独立', () => {
+    const items = extractItems(['\\copy t (a, b) from stdin csv\n1,x\n2,y\n\\.\nselect 9;']);
+    const copy = items.find((i) => i.kind === 'copy-stdin');
+    expect(copy).toBeDefined();
+    expect((copy as { data: string }).data).toBe('1,x\n2,y'); // 不含命令行与 \.
+    expect(items.some((i) => i.kind === 'sql' && i.text.includes('select 9'))).toBe(true);
+  });
+  it('\\copy from 文件 (非 stdin) 不进内联模式, 仍是 meta', () => {
+    const items = extractItems(["\\copy t from 'a.csv' csv\nselect 1;"]);
+    expect(items.some((i) => i.kind === 'copy-stdin')).toBe(false);
+    expect(items.some((i) => i.kind === 'meta')).toBe(true);
+  });
 });
 
 describe('parseCopy', () => {
@@ -38,6 +50,16 @@ describe('parseCopy', () => {
     expect(parseCopy("\\copy t from 'my file.csv' csv")).toMatchObject({
       direction: 'from', source: 't', file: 'my file.csv', format: 'csv',
     });
+  });
+  it('显式列清单 (对齐 psql \\copy t (c1,c2) from): 原样保留引号', () => {
+    expect(parseCopy('\\copy "owner"."t" ("id", "name") from stdin csv')).toMatchObject({
+      direction: 'from',
+      source: '"owner"."t"',
+      columns: ['"id"', '"name"'],
+      file: 'stdin',
+    });
+    // 无列清单时 columns 为 undefined
+    expect(parseCopy('\\copy t from stdin csv').columns).toBeUndefined();
   });
   it('未知选项报错', () => {
     expect(() => parseCopy('\\copy t to x.csv bogus')).toThrow(/unknown option/);
@@ -57,7 +79,7 @@ describe('parseCopy', () => {
     });
   });
   it('REPL 中拒绝 from stdin, 避免与 readline 输入冲突', () => {
-    expect(() => assertCopyAllowedInRepl(parseCopy('\\copy t from stdin csv'))).toThrow(/non-interactive mode/);
+    expect(() => assertCopyAllowedInRepl(parseCopy('\\copy t from stdin csv'))).toThrow(/inline data/);
     expect(() => assertCopyAllowedInRepl(parseCopy('\\copy t to stdout csv'))).not.toThrow();
   });
   it('null 缺值报错', () => {

@@ -31,6 +31,8 @@ export interface DumpDefaults {
   ifNotExists?: boolean;
   /** 数据前 DISABLE 全部 FK, 数据后 ENABLE (解循环 FK / 自引用行序) */
   disableFk?: boolean;
+  /** 数据用 \copy from stdin csv 取代逐行 INSERT (回放更快/更小) */
+  copy?: boolean;
   /** 脚本头注入 SET SCHEMA "<name>" */
   targetSchema?: string;
 }

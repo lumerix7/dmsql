@@ -956,7 +956,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       try {
         for (const item of extractItems([{ text, file: resolved }])) {
           try {
-            if (item.kind === 'meta') {
+            if (item.kind === 'copy-stdin') {
+              // 内联 \copy ... from stdin: 用脚本吞下的数据 (不读终端 stdin)
+              await ensureOpen();
+              const msg = await runCopy(conn, parseCopy(item.text), true, { inlineData: item.data });
+              process.stdout.write(chalk.gray(msg + '\n'));
+            } else if (item.kind === 'meta') {
               const stop = await handleMeta(item.text);
               if (stop) {
                 rl.close();

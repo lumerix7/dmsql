@@ -107,6 +107,7 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
       ifExists: false,
       ifNotExists: false,
       disableFk: false,
+      copy: false,
       noOwner: true,
       targetSchema: DST, // 脚本头注入 SET SCHEMA "DST" → 回放落到目标 schema
       defaultSchema: SRC,
@@ -176,6 +177,17 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
     expect(String(await scalar(`SELECT n FROM ${DST}.TYPES_T`))).toBe('12345.6789');
     expect(String(await scalar(`SELECT s FROM ${DST}.TYPES_T`))).toBe("O'Brien 文");
     expect(String(await scalar(`SELECT big FROM ${DST}.TYPES_T`))).toBe('9007199254740993');
+  }, 60000);
+
+  it('--copy: 数据走 \\copy from stdin csv + \\. , 不出 INSERT', async () => {
+    const { stream, text } = collect();
+    const code = await dump(conn, { ...dumpOpts, copy: true }, stream);
+    expect(code).toBe(0);
+    const sql = text();
+    expect(sql).toMatch(/\\copy "DUMP_P" \([^)]*\) from stdin csv null '\\N'/);
+    expect(sql).toContain('\\.'); // 数据终止符
+    expect(sql).not.toContain('INSERT INTO "DUMP_P"'); // 数据不再走 INSERT
+    expect(sql).toContain('parent-甲'); // CSV 行含中文
   }, 60000);
 
   it('--disable-fk: 数据前 DISABLE, 数据后 ENABLE 包裹 FK', async () => {

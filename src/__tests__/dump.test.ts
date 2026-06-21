@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { toSqlLiteral } from '../dump/literal';
+import { toSqlLiteral, toCsvField } from '../dump/literal';
 import { buildResolveSql, orderByDependency, type DumpOptions } from '../dump/dumper';
 
 describe('toSqlLiteral', () => {
@@ -72,6 +72,32 @@ describe('toSqlLiteral', () => {
   });
 });
 
+describe('toCsvField (--copy 的 CSV 裸值; null = SQL NULL)', () => {
+  it('NULL → null (任何列类型)', () => {
+    expect(toCsvField(null, 'VARCHAR')).toBeNull();
+    expect(toCsvField(undefined, 'NUMBER')).toBeNull();
+  });
+  it('字符串原样 (不加引号; 转义留给 csvEscape)', () => {
+    expect(toCsvField("O'Brien", 'VARCHAR')).toBe("O'Brien");
+    expect(toCsvField('', 'VARCHAR')).toBe(''); // 空串保留 (非 NULL)
+  });
+  it('数值原样; NaN/Inf/空 → null', () => {
+    expect(toCsvField('123', 'NUMBER')).toBe('123');
+    expect(toCsvField(9007199254740993n, 'BIGINT')).toBe('9007199254740993');
+    expect(toCsvField(NaN, 'FLOAT')).toBeNull();
+    expect(toCsvField('', 'NUMBER')).toBeNull();
+  });
+  it('日期/时间戳 → ISO 串 (无 TO_DATE 包裹)', () => {
+    const d = new Date(2026, 5, 1, 12, 30, 45, 678);
+    expect(toCsvField(d, 'DATE')).toBe('2026-06-01 12:30:45');
+    expect(toCsvField(d, 'TIMESTAMP')).toBe('2026-06-01 12:30:45.678');
+  });
+  it('二进制 → hex 大写无 0x (Buffer / string 两路)', () => {
+    expect(toCsvField(Buffer.from([0xaa, 0xbb]), 'BLOB')).toBe('AABB');
+    expect(toCsvField('0xdead', 'RAW')).toBe('DEAD');
+  });
+});
+
 function baseOpts(over: Partial<DumpOptions>): DumpOptions {
   return {
     schemas: [],
@@ -84,6 +110,7 @@ function baseOpts(over: Partial<DumpOptions>): DumpOptions {
     ifExists: false,
     ifNotExists: false,
     disableFk: false,
+    copy: false,
     noOwner: true,
     defaultSchema: 'APP',
     verbose: false,
