@@ -8,12 +8,15 @@ import {
   interpolate,
   applySetCommand,
   isSetCommand,
+  applyEnvCommand,
+  isEnvCommand,
   parseVarAssignment,
   varIsOn,
   echoesQueries,
   resolveHistSize,
   DEFAULT_HIST_SIZE,
 } from '../core/vars';
+import { parsePrompt, isPromptCommand } from '../meta/prompt';
 import { CondStack, isConditional } from '../core/cond';
 import type { ConnectionParams, RenderOptions } from '../core/types';
 
@@ -297,6 +300,53 @@ describe('isSetCommand', () => {
     expect(isSetCommand('\\setfoo')).toBe(false);
     expect(isSetCommand('\\dt')).toBe(false);
     expect(isSetCommand('select 1')).toBe(false);
+  });
+});
+
+describe('\\getenv / \\setenv', () => {
+  it('isEnvCommand 识别, 不误判 \\set', () => {
+    expect(isEnvCommand('\\getenv v X')).toBe(true);
+    expect(isEnvCommand('\\setenv X v')).toBe(true);
+    expect(isEnvCommand('\\set x 1')).toBe(false);
+    expect(isEnvCommand('\\getenvx')).toBe(false);
+  });
+  it('\\setenv 设进程环境变量; \\getenv 读入 dmsql 变量', () => {
+    const v = new VarStore();
+    applyEnvCommand('\\setenv DMSQL_TEST_ENV hello', v);
+    expect(process.env.DMSQL_TEST_ENV).toBe('hello');
+    applyEnvCommand('\\getenv g DMSQL_TEST_ENV', v);
+    expect(v.get('g')).toBe('hello');
+    // \setenv 无值 -> 删除
+    applyEnvCommand('\\setenv DMSQL_TEST_ENV', v);
+    expect(process.env.DMSQL_TEST_ENV).toBeUndefined();
+  });
+  it('\\getenv 环境变量不存在时不改变量 (对齐 psql)', () => {
+    const v = new VarStore();
+    v.set('keep', 'orig');
+    applyEnvCommand('\\getenv keep NO_SUCH_ENV_ABC', v);
+    expect(v.get('keep')).toBe('orig');
+  });
+  it('\\getenv 非法变量名报错', () => {
+    expect(() => applyEnvCommand('\\getenv 1bad PATH', new VarStore())).toThrow(/invalid variable name/);
+  });
+});
+
+describe('\\prompt 解析', () => {
+  it('isPromptCommand 识别', () => {
+    expect(isPromptCommand('\\prompt x')).toBe(true);
+    expect(isPromptCommand('\\promptx')).toBe(false);
+  });
+  it('引号提示文本 + 变量名', () => {
+    expect(parsePrompt("\\prompt 'Enter city: ' c")).toEqual({ text: 'Enter city: ', name: 'c' });
+  });
+  it('无引号: 末 token 为变量名, 其余为提示', () => {
+    expect(parsePrompt('\\prompt age')).toEqual({ text: undefined, name: 'age' });
+    expect(parsePrompt('\\prompt your age q')).toEqual({ text: 'your age', name: 'q' });
+  });
+  it('缺变量名 / 未终止引号 / 非法名 报错', () => {
+    expect(() => parsePrompt('\\prompt')).toThrow(/requires a variable name/);
+    expect(() => parsePrompt("\\prompt 'x")).toThrow(/unterminated/);
+    expect(() => parsePrompt('\\prompt 1bad')).toThrow(/invalid variable name/);
   });
 });
 

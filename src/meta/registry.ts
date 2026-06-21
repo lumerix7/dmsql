@@ -17,6 +17,9 @@ import {
   listIndexes,
   listFunctions,
   listSequences,
+  listTablespaces,
+  listPrivileges,
+  listParameters,
   showView,
   showFunction,
 } from './catalog';
@@ -77,6 +80,13 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
       return { type: 'query', sql: listFunctions(parsePattern(arg, defOwner)) };
     case 'ds':
       return { type: 'query', sql: listSequences(parsePattern(arg, defOwner)) };
+    case 'db':
+      return { type: 'query', sql: listTablespaces(parsePattern(arg, defOwner), verbose) };
+    case 'dp':
+    case 'z':
+      return { type: 'query', sql: listPrivileges(parsePattern(arg, defOwner)) };
+    case 'dconfig':
+      return { type: 'query', sql: listParameters(parsePattern(arg, defOwner)) };
     case 'sv': {
       if (!arg) throw new Error('\\sv requires a view name');
       const dot = arg.indexOf('.');
@@ -132,6 +142,8 @@ export function runMeta(input: string, ctx: MetaContext): MetaResult {
     case 'p':
     case 'r':
     case 'reset':
+    case 'w':
+    case 's':
     case 'o':
     case 'watch':
       throw new Error(interactiveOnlyMessage(cmd));
@@ -171,6 +183,9 @@ function helpText(): string {
     '  \\ds [pat]         list sequences',
     '  \\d  [pat]         list tables / describe table (\\d <table>)',
     '  \\d+ <table>       describe table (with comments)',
+    '  \\db[+] [pat]      list tablespaces (+ files/size) (dmsql: DBA_TABLESPACES)',
+    '  \\dp / \\z [pat]    list object access privileges (dmsql: DBA_TAB_PRIVS)',
+    '  \\dconfig [pat]    list server parameters (dmsql: V$PARAMETER)',
     '  \\sv <view>        show view definition',
     '  \\sf <func>        show function/procedure source',
     '  \\conninfo         current connection info',
@@ -188,11 +203,13 @@ function helpText(): string {
     '  \\i <file>         run script file',
     '  \\ir <file>        run script file relative to current script',
     'REPL-only:',
-    '  \\g [file]         execute query buffer (optionally to file)',
+    '  \\g [file|\\|cmd]   execute query buffer (to file, or pipe to a shell command)',
     '  \\gx               execute query buffer with expanded output',
     '  \\gexec            run each cell of the query result as SQL',
     '  \\p / \\r           show / reset the query buffer',
-    '  \\o [file]         redirect query results to file (no arg: back to stdout)',
+    '  \\w <file>         write the query buffer to a file',
+    '  \\s [file]         show command history (or write it to a file)',
+    '  \\o [file|\\|cmd]   redirect query results to file or |shell command (no arg: stdout)',
     '  \\watch [sec]      re-run last query every sec (Ctrl-C to stop)',
     '  \\timing [on|off]  toggle execution timing',
     '  \\x [on|off|auto]  expanded display (auto = only when row too wide)',
@@ -216,6 +233,9 @@ function helpText(): string {
     'Variables:',
     '  \\set [name [val]] set/list psql-style variable (\\set alone lists all)',
     '  \\unset name       remove variable',
+    '  \\prompt [text] name  read one line into variable (text -> stderr)',
+    '  \\getenv name envvar  copy environment variable into variable',
+    '  \\setenv envvar [val] set/unset a process environment variable',
     '  :name             substitute variable verbatim (unquoted)',
     "  :'name'           substitute as SQL string literal",
     '  :"name"           substitute as SQL identifier',

@@ -25,9 +25,12 @@ import {
   interpolate,
   applySetCommand,
   isSetCommand,
+  applyEnvCommand,
+  isEnvCommand,
   varIsOn,
   echoesQueries,
 } from './core/vars';
+import { isPromptCommand, parsePrompt, readStdinLine } from './meta/prompt';
 import type { ConnectionParams, RenderOptions } from './core/types';
 
 export interface RunOptions {
@@ -165,6 +168,18 @@ export async function run(opts: RunOptions): Promise<number> {
           if (isSetCommand(text)) {
             const { message } = applySetCommand(text, vars);
             if (!opts.quiet && message) process.stderr.write(chalk.gray(message + '\n'));
+            continue;
+          }
+          // \getenv / \setenv: 环境变量 ↔ 本地变量, 不送 DB
+          if (isEnvCommand(text)) {
+            const { message } = applyEnvCommand(text, vars);
+            if (!opts.quiet && message) process.stderr.write(chalk.gray(message + '\n'));
+            continue;
+          }
+          // \prompt: 从 stdin 读一行存入变量 (提示走 stderr)
+          if (isPromptCommand(text)) {
+            const { text: ptext, name } = parsePrompt(text);
+            vars.set(name, await readStdinLine(ptext));
             continue;
           }
           // \! \cd \echo \qecho: 客户端侧, 不送 DB

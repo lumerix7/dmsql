@@ -109,6 +109,7 @@ local=# \q
 特性: 多行累积 (`;` 结束) , Tab 补全 (关键字 / 表名 / 元命令 / 连接别名) ,
 `~/.dmsql_history` 历史 (默认 500 条, `0`=不留历史, 对齐 psql `HISTSIZE`; `\set HISTSIZE` / `-v` / `history.size` 可调) , `\timing` / `\x` / `\pset` / `\c` / `\cservice` / `\i` / `\e`.
 通用元命令如 `\dservice` 可在 REPL 或 `-c` / `-f` 中使用.
+DM 特化内省: `\db[+]` 表空间 (`DBA_TABLESPACES`/`DBA_DATA_FILES`) , `\dp`/`\z [pat]` 对象权限 (`DBA_TAB_PRIVS`) , `\dconfig [pat]` 服务器参数 (`V$PARAMETER`) .
 REPL 内输入不经 shell, `v$` 视图天然免疫 `$` 展开问题.
 
 结果分页 (对齐 psql): 默认开, 接入 `$PAGER` (默认 `less -FSRX`, 不足一屏直出, 不清屏);
@@ -137,7 +138,10 @@ local-# \g                       -- 执行缓冲 (= 分号); \g file 写文件; 
 local=# \r                       -- 清空缓冲
 local=# \gexec                   -- 执行缓冲, 把结果每格当 SQL 顺序执行 (元编程)
 local=# \gset                    -- 单行查询结果写入变量; \gdesc 查看结果列元数据
+local=# \w buf.sql               -- 把查询缓冲写到文件; \s [file] 查看/保存命令历史
 local=# \o out.txt               -- 重定向查询结果到文件; \o 无参回到 stdout
+local=# \g |wc -l                -- \g/\o 支持 |cmd: 把结果 pipe 给 shell (less/jq/wc)
+local=# \prompt 'name: ' n       -- 交互读一行入变量; \getenv n ENV / \setenv ENV val
 local=# \watch 2                 -- 每 2 秒重跑上条查询 (Ctrl-C 停止)
 local=# \! ls                    -- 执行 shell 命令; \cd 切目录
 local=# \echo done               -- 写 stdout; \qecho 写查询输出 (受 \o 影响); \warn 写 stderr (均支持 -n 抑制换行)

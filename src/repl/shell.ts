@@ -11,7 +11,7 @@ import readline from 'readline';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import chalk from 'chalk';
 import { Connection } from '../core/connection';
 import { runStatement } from '../core/query-engine';
@@ -27,6 +27,8 @@ import {
   VarStore,
   interpolate,
   applySetCommand,
+  applyEnvCommand,
+  isEnvCommand,
   varIsOn,
   echoesQueries,
   resolveHistSize,
@@ -34,6 +36,7 @@ import {
 } from '../core/vars';
 import { CondStack, isConditional } from '../core/cond';
 import { isClientCommand, runClientCommand } from '../meta/client';
+import { parsePrompt } from '../meta/prompt';
 import { planConnect } from './connect-plan';
 import { shouldReusePassword } from './password-plan';
 import { renderServices } from '../config/service-display';
@@ -85,15 +88,17 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
   let render = deps.render;
   let timing = false;
   let pagerOn = true; // \pset pager: 结果接入 $PAGER (默认 less -FSRX), 对齐 psql
-  // \o 重定向的查询输出流 (null = stdout) ; lastSql 供 \watch / \g 空缓冲复用
-  let queryOutStream: fs.WriteStream | null = null;
+  // \o 重定向的查询输出目标 (null = stdout) : 文件或 |shell 管道; lastSql 供 \watch / \g 复用
+  let queryOut: OutTarget | null = null;
   let lastSql = '';
   let currentScriptFile: string | undefined;
   let scriptDepth = 0; // \i/\ir 嵌套深度, 防自引用/环 (见 MAX_INCLUDE_DEPTH)
+  // \prompt 待答: 下一行整体作为答案存入该变量 (走主 line 循环, 避免 rl.question 竞态)
+  let pendingPrompt: { name: string; text: string } | null = null;
   let watching = false; // \watch 进行中: 忽略 line 事件, 靠 rl 'SIGINT' 退出
   let queryCancel: (() => void) | null = null;
   const cond = new CondStack(); // \if/\elif/\else/\endif 条件栈
-  const qout = (): NodeJS.WritableStream => queryOutStream ?? process.stdout;
+  const qout = (): NodeJS.WritableStream => queryOut?.stream ?? process.stdout;
 
   /**
    * 把一次渲染接入分页器: 仅当输出是终端, pager 开启, 且不在 \watch 中时,
@@ -232,14 +237,16 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
       // \q 等已在 handleLine 里关闭 readline: 不再 resume/prompt, 避免 use-after-close
       //  (Interface 运行时有 closed, 但 @types/node 未声明, 故断言)
       if ((rl as { closed?: boolean }).closed) return;
-      setPrompt();
+      // \prompt 待答时把提示符换成提示文本, 否则用常规提示符
+      if (pendingPrompt) rl.setPrompt(pendingPrompt.text);
+      else setPrompt();
       rl.resume();
       rl.prompt();
     });
 
     rl.on('close', async () => {
       saveHistory(rl, vars);
-      if (queryOutStream) await endStream(queryOutStream);
+      if (queryOut) await queryOut.close();
       await conn.close();
       process.stdout.write('\n');
       resolve(0);
@@ -258,6 +265,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
     });
 
     async function handleLine(line: string): Promise<void> {
+      // \prompt 待答: 本行整体作为答案存入变量, 不解释为命令/SQL (对齐 psql)
+      if (pendingPrompt) {
+        vars.set(pendingPrompt.name, line);
+        pendingPrompt = null;
+        return;
+      }
       // \if/\elif/\else/\endif: 任何分支状态下都要处理 (跟踪嵌套)
       if (isConditional(line)) {
         cond.handle(line.trim(), (expr) => varIsOn(interpolate(expr, vars).trim()));
@@ -354,6 +367,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
         runClientCommand(input, qout(), vars);
         return false;
       }
+      // \getenv / \setenv: 环境变量 ↔ 本地变量, 不送 DB
+      if (isEnvCommand(input)) {
+        const { message } = applyEnvCommand(input, vars);
+        process.stdout.write(chalk.gray(message + '\n'));
+        return false;
+      }
 
       const body = input.replace(/^\\/, '');
       const parts = body.split(/\s+/);
@@ -375,19 +394,20 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           }
           const expanded = cmd === 'gx';
           if (arg) {
-            let ws: fs.WriteStream;
+            // \g <file> 写文件; \g |cmd 把结果 pipe 给 shell 命令 (less/jq/wc)
+            let target: OutTarget;
             try {
-              ws = await openOutFile(arg);
+              target = await openOut(arg);
             } catch (error) {
               printError(error);
               return false;
             }
             try {
               for (const s of splitStatements(sqlText)) {
-                if (s.trim()) await execSql(s, { out: ws, expanded });
+                if (s.trim()) await execSql(s, { out: target.stream, expanded });
               }
             } finally {
-              await endStream(ws);
+              await target.close();
             }
             process.stderr.write(chalk.gray(`(results -> ${arg})\n`));
           } else {
@@ -463,24 +483,46 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           process.stdout.write((b || 'Query buffer is empty.') + '\n');
           return false;
         }
+        case 'w': {
+          // \w FILE -- 把当前查询缓冲 (空则上条) 写到文件
+          if (!arg) throw new Error('\\w requires a file path');
+          const content = buffer.trim() ? buffer : lastSql;
+          if (!content.trim()) {
+            process.stdout.write(chalk.gray('(empty query buffer)\n'));
+            return false;
+          }
+          const file = stripScriptFileQuotes(arg);
+          fs.writeFileSync(file, content.replace(/\n+$/, '') + '\n');
+          process.stderr.write(chalk.gray(`(buffer -> ${file})\n`));
+          return false;
+        }
+        case 's': {
+          // \s [file] -- 无参显示历史 (最旧→最新) ; 有参把历史写文件
+          const hist = (rl as unknown as { history?: string[] }).history ?? [];
+          const ordered = [...hist].reverse(); // history 最新在前, 反转为最旧→最新
+          if (arg) {
+            const file = stripScriptFileQuotes(arg);
+            fs.writeFileSync(file, ordered.length ? ordered.join('\n') + '\n' : '');
+            process.stderr.write(chalk.gray(`(history -> ${file})\n`));
+          } else {
+            process.stdout.write(ordered.length ? ordered.join('\n') + '\n' : chalk.gray('(no history)\n'));
+          }
+          return false;
+        }
         case 'r':
         case 'reset':
           buffer = '';
           process.stdout.write(chalk.gray('Query buffer reset (cleared).\n'));
           return false;
         case 'o': {
-          // \o <file> 重定向查询输出; \o 无参回到 stdout
-          if (queryOutStream) {
-            await endStream(queryOutStream);
-            queryOutStream = null;
+          // \o <file> 重定向查询输出到文件; \o |cmd 接管道 shell 命令; \o 无参回 stdout
+          if (queryOut) {
+            await queryOut.close();
+            queryOut = null;
           }
           if (arg) {
             try {
-              const ws = await openOutFile(arg);
-              ws.on('error', () => {
-                if (queryOutStream === ws) queryOutStream = null; // 写入期出错则回退 stdout
-              });
-              queryOutStream = ws;
+              queryOut = await openOut(arg);
               process.stderr.write(chalk.gray(`(query output -> ${arg})\n`));
             } catch (error) {
               printError(error);
@@ -519,6 +561,12 @@ export async function runRepl(deps: ReplDeps): Promise<number> {
           // \set [name [value]] / \unset name -- 本地变量, 不送 DB
           const { message } = applySetCommand(input, vars);
           process.stdout.write(chalk.gray(message + '\n'));
+          return false;
+        }
+        case 'prompt': {
+          // \prompt [text] name -- 置待答态; 下一行由 handleLine 作为答案存入变量
+          const { text: ptext, name } = parsePrompt(input);
+          pendingPrompt = { name, text: ptext ?? '' };
           return false;
         }
         case 'c':
@@ -911,12 +959,49 @@ function inOpenQuoteOrComment(s: string): boolean {
   return inS || inD || inBlock;
 }
 
+/** 查询输出目标: 文件流或 |shell 管道; close() 收尾 (文件等 close, 管道 end+等子进程退出) */
+interface OutTarget {
+  stream: NodeJS.WritableStream;
+  close: () => Promise<void>;
+}
+
+/** \o / \g 的参数: `|cmd` → 管道, 否则文件 (对齐 psql) */
+function openOut(arg: string): Promise<OutTarget> {
+  const a = arg.trim();
+  if (a.startsWith('|')) return Promise.resolve(openOutPipe(a.slice(1).trim()));
+  return openOutFile(a);
+}
+
+/**
+ * 把查询输出 pipe 给 shell 命令 (经 sh -c, 与 \! 同等信任级别) . 命令的 stdout/stderr
+ * 继承到终端; 我们写它的 stdin. close() 结束 stdin 并等子进程退出.
+ */
+function openOutPipe(cmd: string): OutTarget {
+  const child = spawn(cmd, { shell: true, stdio: ['pipe', 'inherit', 'inherit'] });
+  const stream = child.stdin!;
+  stream.on('error', () => {}); // 吞 EPIPE: 命令可能提前退出 (如 head -1)
+  let closing: Promise<void> | null = null;
+  return {
+    stream,
+    close: () => {
+      if (!closing) {
+        closing = new Promise<void>((resolve) => {
+          child.once('close', () => resolve());
+          child.once('error', () => resolve());
+          stream.end();
+        });
+      }
+      return closing;
+    },
+  };
+}
+
 /**
  * 打开输出文件流, 并在 'open' 前就捕获打开错误 (路径不存在/无权限/是目录等) ,
  * 失败时 reject 而非让未监听的 'error' 事件崩溃整个 REPL 进程. 打开成功后再挂持久
  * error 处理器, 应对写入期出错 (如磁盘满) .
  */
-function openOutFile(p: string): Promise<fs.WriteStream> {
+function openOutFile(p: string): Promise<OutTarget> {
   return new Promise((resolve, reject) => {
     const ws = fs.createWriteStream(p);
     const onErr = (e: Error): void => reject(e);
@@ -924,7 +1009,7 @@ function openOutFile(p: string): Promise<fs.WriteStream> {
     ws.once('open', () => {
       ws.removeListener('error', onErr);
       ws.on('error', (e) => printError(e)); // 打开后出错不崩溃
-      resolve(ws);
+      resolve({ stream: ws, close: () => endStream(ws) });
     });
   });
 }
@@ -949,6 +1034,10 @@ function runPager(file: string): void {
   }
 }
 
+/**
+ * 用 REPL 现有 rl 读一行 (用于 \prompt) . 必须先 resume: line 钩子内 rl 处于 paused,
+ * 否则 question 不读输入而挂死. 待答期间 question 拦截行事件, 不重入 handleLine.
+ */
 /**
  * 用 REPL 现有 rl 提问并隐藏输入 (用于 \password) : 屏蔽击键回显, 并把可能记入历史的答案删除.
  * 在 line 钩子内调用安全: 待答期间 rl.question 拦截行事件, 不会重入 handleLine.

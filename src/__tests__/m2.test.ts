@@ -126,7 +126,7 @@ describe('runMeta 分派', () => {
     expect(() => runMeta('\\x', ctx)).toThrow(/interactive-only/);
   });
   it('REPL 缓冲类命令在非交互下抛 interactive-only', () => {
-    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\o', '\\watch', '\\i file.sql', '\\e']) {
+    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\w f', '\\s', '\\o', '\\watch', '\\i file.sql', '\\e']) {
       expect(() => runMeta(c, ctx)).toThrow(/interactive-only/);
     }
   });
@@ -138,6 +138,34 @@ describe('runMeta 分派', () => {
     const r = runMeta('\\ds', ctx);
     expect(r.type).toBe('query');
     if (r.type === 'query') expect(r.sql).toContain('ALL_SEQUENCES');
+  });
+  it('\\db 生成 DBA_TABLESPACES 查询; \\db+ 附数据文件汇总', () => {
+    const r = runMeta('\\db', ctx);
+    expect(r.type).toBe('query');
+    if (r.type === 'query') {
+      expect(r.sql).toContain('DBA_TABLESPACES');
+      expect(r.sql).not.toContain('DBA_DATA_FILES');
+    }
+    const rv = runMeta('\\db+', ctx);
+    if (rv.type === 'query') expect(rv.sql).toContain('DBA_DATA_FILES');
+  });
+  it('\\dp 与 \\z 同义: DBA_TAB_PRIVS 按当前 schema 聚合', () => {
+    const p = runMeta('\\dp', ctx);
+    const z = runMeta('\\z', ctx);
+    expect(p.type).toBe('query');
+    if (p.type === 'query') {
+      expect(p.sql).toContain('DBA_TAB_PRIVS');
+      expect(p.sql).toContain("OWNER LIKE 'APP'");
+    }
+    if (p.type === 'query' && z.type === 'query') expect(z.sql).toBe(p.sql);
+  });
+  it('\\dconfig 生成 V$PARAMETER 查询, 按名过滤', () => {
+    const r = runMeta('\\dconfig *mem*', ctx);
+    expect(r.type).toBe('query');
+    if (r.type === 'query') {
+      expect(r.sql).toContain('V$PARAMETER');
+      expect(r.sql).toContain("LIKE '%MEM%'");
+    }
   });
   it('\\dt+ 含表注释 (ALL_TAB_COMMENTS)', () => {
     const r = runMeta('\\dt+', ctx);

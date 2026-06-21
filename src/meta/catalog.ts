@@ -198,6 +198,44 @@ export function describeForeignKeys(owner: string, name: string): string {
   );
 }
 
+/** \db 表空间 (DM 映射 DBA_TABLESPACES; verbose=\db+ 附数据文件数与总字节) */
+export function listTablespaces(p: Pattern, verbose = false): string {
+  if (verbose) {
+    return (
+      `SELECT t.TABLESPACE_NAME AS "Name", t.STATUS AS "Status", t.CONTENTS AS "Contents", ` +
+      `NVL(d.FILES, 0) AS "Files", NVL(d.BYTES, 0) AS "Size(bytes)" ` +
+      `FROM DBA_TABLESPACES t ` +
+      `LEFT JOIN (SELECT TABLESPACE_NAME, COUNT(*) AS FILES, SUM(BYTES) AS BYTES FROM DBA_DATA_FILES GROUP BY TABLESPACE_NAME) d ` +
+      `ON d.TABLESPACE_NAME = t.TABLESPACE_NAME ` +
+      `WHERE t.TABLESPACE_NAME LIKE '${p.like}' ORDER BY t.TABLESPACE_NAME`
+    );
+  }
+  return (
+    `SELECT TABLESPACE_NAME AS "Name", STATUS AS "Status", CONTENTS AS "Contents" ` +
+    `FROM DBA_TABLESPACES WHERE TABLESPACE_NAME LIKE '${p.like}' ORDER BY TABLESPACE_NAME`
+  );
+}
+
+/** \dp / \z 对象权限 (DM 映射 DBA_TAB_PRIVS; 每对象一行, GRANTEE=PRIVILEGE 聚合, * 表可再授) */
+export function listPrivileges(p: Pattern): string {
+  return (
+    `SELECT OWNER AS "Schema", TABLE_NAME AS "Name", ` +
+    `LISTAGG(GRANTEE || '=' || PRIVILEGE || DECODE(GRANTABLE, 'YES', '*', ''), ', ') ` +
+    `WITHIN GROUP (ORDER BY GRANTEE, PRIVILEGE) AS "Access privileges" ` +
+    `FROM DBA_TAB_PRIVS ` +
+    `WHERE OWNER LIKE '${p.owner}' AND TABLE_NAME LIKE '${p.like}' ` +
+    `GROUP BY OWNER, TABLE_NAME ORDER BY OWNER, TABLE_NAME`
+  );
+}
+
+/** \dconfig 参数 (DM 映射 V$PARAMETER; 名按 pattern 过滤, 对齐 psql \dconfig) */
+export function listParameters(p: Pattern): string {
+  return (
+    `SELECT NAME AS "Parameter", VALUE AS "Value", TYPE AS "Type" ` +
+    `FROM V$PARAMETER WHERE UPPER(NAME) LIKE '${p.like}' ORDER BY NAME`
+  );
+}
+
 /** \d <table> 检查约束区块: 约束名 + 条件 (DM 不为 NOT NULL 自动生成 check, 故无需过滤) */
 export function describeChecks(owner: string, name: string): string {
   return (

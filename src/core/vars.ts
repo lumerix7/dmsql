@@ -306,6 +306,49 @@ export function isValidVarName(name: string): boolean {
   return NAME_RE.test(name);
 }
 
+/** \getenv / \setenv: 进程环境变量 ↔ dmsql 变量 (两路通用, 不送 DB) */
+export function isEnvCommand(line: string): boolean {
+  return /^\s*\\(get|set)env\b/.test(line);
+}
+
+/**
+ * 解析并执行 \getenv / \setenv (整行含前导 \) .
+ * - \getenv VARNAME ENVVAR  读环境变量 ENVVAR 写入 dmsql 变量 VARNAME; ENVVAR 未设则不改变量 (对齐 psql)
+ * - \setenv ENVVAR [VALUE]  设进程环境变量 (影响后续 \! 子进程) ; 省略 VALUE 则删除
+ */
+export function applyEnvCommand(input: string, vars: VarStore): { message: string } {
+  const body = input.trim().replace(/^\\/, '');
+  const sp = body.search(/\s/);
+  const cmd = sp === -1 ? body : body.slice(0, sp);
+  const after = sp === -1 ? '' : body.slice(sp).trimStart();
+
+  if (cmd === 'getenv') {
+    const m = after.match(/^(\S+)\s+(\S+)\s*$/);
+    if (!m) throw new Error('\\getenv requires: \\getenv VARNAME ENVVAR');
+    const name = m[1]!;
+    const envvar = m[2]!;
+    if (!NAME_RE.test(name)) throw new Error(`invalid variable name: ${name}`);
+    const val = process.env[envvar];
+    if (val === undefined) return { message: `\\getenv: $${envvar} is not set` };
+    vars.set(name, val);
+    return { message: `${name} = '${val}'` };
+  }
+
+  if (cmd === 'setenv') {
+    const nsp = after.search(/\s/);
+    const envvar = nsp === -1 ? after : after.slice(0, nsp);
+    if (!envvar) throw new Error('\\setenv requires an environment variable name');
+    if (nsp === -1) {
+      delete process.env[envvar];
+      return { message: `unsetenv: ${envvar}` };
+    }
+    process.env[envvar] = stripOneQuoteLayer(after.slice(nsp).trim());
+    return { message: `setenv: ${envvar}` };
+  }
+
+  throw new Error(`not a \\getenv/\\setenv command: ${input}`);
+}
+
 /**
  * 解析 -v/--variable/--set 的 NAME=VALUE. 无 `=` 则值为空串 (对齐 psql \set NAME) .
  * 名非法时抛错.
