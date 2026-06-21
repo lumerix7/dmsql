@@ -115,7 +115,7 @@ dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输
 5. ✅ **数据** (逐表 INSERT, 拓扑序).
 6. ✅ **[可选 `--disable-fk`] 数据后 `ENABLE CONSTRAINT`** (重校验).
 7. ✅ **用户索引** (`GET_DDL('INDEX', ...)`, `GENERATED='N'` 过滤约束/系统索引; GET_DDL 已是 `CREATE OR REPLACE` 天然幂等; 随所导表出, 不限 schema 级) -- v2b.
-8. ⏳ **视图 / 过程 / 函数 / 触发器** (按依赖, 末尾) -- v3.
+8. ✅ **视图 / 函数 / 过程 / 触发器** (末尾; 仅整 schema 导出) -- v3. 视图注入 **`FORCE`** (`CREATE OR REPLACE FORCE VIEW`) → 顺序无关 (视图依赖视图/循环也能建, 首用重验) , `;` 终止; 函数/过程/触发器 `CREATE OR REPLACE` (顺序无关, 自动重编译) , **独占行 `/`** 终止.
 
 > **`--clean` 的 DROP/TRUNCATE 走反序** (子表先于父表, 避免 FK 阻塞) ; 表全部 drop 后再 drop 序列.
 > **`--disable-fk`** (✅ v2b): `ALTER TABLE ... DISABLE/ENABLE CONSTRAINT` DM 实测可用; 数据前 DISABLE 全部 FK, 数据后 ENABLE (ENABLE 重校验, 数据真不一致会报错). 已真库验证: 自引用链 1←2←3 物理序违反时, 默认回放只载入 1 行 + FK 违反, `--disable-fk` 载入全 3 行且 FK 回到 ENABLED. **注: 仍解不了真·表级循环的 CREATE** (内联 FK 在 CREATE 时需引用表已存在; 真 A↔B 循环需 FK 文本剥离+ALTER 重建, 未做).
@@ -169,9 +169,11 @@ dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输
   数据-only 回放 (`--data-only` 进已存在的表) 才能配 `-1` 原子.
 - **identity / 自增列 (v1 未处理, TODO)**: `INSERT` 显式列出**所有**列 (含自增列) . 回放到带 identity
   的表可能报错或需 `OVERRIDING SYSTEM VALUE`. v1 不识别自增列; 后续应跳过该列或加 OVERRIDING 子句.
-- **owner 文本剥离的误伤 (极低概率)**: `--owner` 默认关闭时用全局字符串替换去掉 DDL 里的 `"OWNER".`
-  前缀; 若 DDL 的某默认值/注释字面量恰好含 `"OWNER".` 字样会被错删. 概率极低, 已知; 待 `EMIT_SCHEMA`
-  在 DM 可用后改回参数控制即可根治.
+- **owner 文本剥离的误伤 (极低概率)**: `--owner` 默认关闭时用全局字符串替换去掉 DDL 里的 owner 前缀.
+  表/序列/索引 (GET_DDL 带引号) 剥 `"OWNER".`; **视图/函数/过程/触发器 (v3) 的 GET_DDL 对大写名产
+  不带引号的 `OWNER.`**, 故 `stripOwnerPrefix` 还按词边界剥 `\bOWNER\.` - 理论上会误伤这些对象**体内
+  字符串字面量**里恰含 `<owner>.` 的内容 (如 owner=SYSDBA 且体内有 `'SYSDBA.bak'`). 概率极低, 已知;
+  待 `EMIT_SCHEMA` 在 DM 可用后改回参数控制即可根治.
 - **保真**: 权限/分区/统计/同义词等不导出; 需要全保真请用方案 A (`dexp`) .
 
 ## 默认格式 vs pg_dump (对比基线 + 配置 backlog)
@@ -215,7 +217,7 @@ schema-only/data-only 仍每次指定 (对齐 pg_dump). `ifNotExists`: DM 支持
   - **落地修正 (与原设计冲突, 接手务必知晓)**: 原设计的 "FK 延后" 两条路在本机 DM **全不支持** - `GET_DDL('REF_CONSTRAINT',...)` 报"无效的对象类型", `SET_TRANSFORM_PARAM('REF_CONSTRAINTS'/'CONSTRAINTS_AS_ALTER', ...)` 报"非法的参数数据". 故改用**拓扑排序**: 表 DDL 保持 `GET_DDL('TABLE')` 原样 (PK/FK 内联) , 用 `ALL_CONSTRAINTS` (CONSTRAINT_TYPE='R' join 自身取 child→parent) 建依赖图, DFS 后序排父表在前. 纯函数 `orderByDependency(keys, edges)` (单测 6 例) . **不处理循环 FK** (A↔B): 检测到环 → 告警 + 尽力序 (回放可能需手工). `CONSTRAINTS=false` 参数本机**不报错** (区别于上面两个) 但未验证实际剥离效果, 未采用.
 - **v2b ✅ 已实现 (索引 + `--disable-fk`)**: 用户索引导出 - `ALL_INDEXES` 过滤 **`GENERATED='N'`** (干净隔离: PK/UNIQUE 背书与系统索引 `INDEX335555xx` 都是 `GENERATED='Y'`) , `GET_DDL('INDEX')` (已是 `CREATE OR REPLACE` 天然幂等; STORAGE 经 `SET_TRANSFORM_PARAM` 去掉) , 数据后建, 随所导表出 (不限 schema 级) . 可选 `--disable-fk` (+ `--no-disable-fk` / config `disableFk`) : 枚举 `ALL_CONSTRAINTS` R 型, 数据前 `DISABLE`, 数据后 `ENABLE` (重校验) . dump 改为**分阶段** (序列 → 建表 → [禁 FK] → 数据 → [启 FK] → 索引) . 真库验证 + 集成测试加索引/disable-fk 断言. **未做**: 真·表级循环 FK 的 CREATE (需 FK 文本剥离) .
 - **v2c ✅ 已实现 (`--copy`, 单文件)**: 选了"内联 `\copy from stdin`"路 (对齐 pg_dump plain, **不是目录束**) . 改 runner: `extractItems` 遇 `\copy ... from stdin` 吞后续行作数据到独占行 `\.` (新 item `copy-stdin`) , `-f`/嵌套 `\i`/REPL `\i` 三路都通; `copy.ts` 加 `CopyIO.inlineData` + `\copy t (列清单)` 解析 (`CopySpec.columns`, 原样保留引号). dmdump `--copy` (+ `--no-copy` / config `copy`): 数据 emit `\copy "t" (列) from stdin csv null '\N'` + CSV + `\.` 取代 INSERT; 值经纯函数 `toCsvField(val, dbType)` 转 CSV 裸文本 (日期/时间戳 ISO, BLOB hex 无 0x, 数值原样, NULL→`\N`, 空串保留) , 回放靠 DM 字符串 bind 隐式转换 (实测 DATE/TS/BLOB/NUMBER/BIGINT/中文/逗号引号全保真). 顺带修 `extractItems` flush **跳过纯注释/空白语句** (否则 `--data-only --copy` 无 SET SCHEMA 时头部注释被当空语句报错). **限制**: 文本字段含独占一行 `\.` 或字面 `\N` 与 COPY 协议冲突 (极罕见, 用默认 INSERT 规避); 阈值自动切换 (大表才 COPY) 未做, 现为全表 `--copy` 开关.
-- **v3**: 视图/过程/函数/触发器 DDL.
+- **v3 ✅ 已实现 (视图/函数/过程/触发器)**: 一次查 `ALL_OBJECTS` (类型 IN VIEW/FUNCTION/PROCEDURE/TRIGGER) , `GET_DDL(类型,...)` (实测四类都可用, 均 `CREATE OR REPLACE` 幂等) , 排脚本末尾 (类别序 视图→函数→过程→触发器). **视图注入 `FORCE`** → 顺序无关 (真库验证: 依赖视图字母序在前也能建); 函数/过程/触发器独占行 `/` 终止; owner 剥离兼容**不带引号** `OWNER.` (大写名 GET_DDL 不加引号) 与 `"OWNER".` 两种 (`stripOwnerPrefix`). 仅整 schema 导出 (无 `-t`, 同序列) , 自动 (无 flag, 对齐 pg_dump 默认导全部). **未做**: `-t 单表`不带其视图/过程/触发器 (schema 级对象); 包/类型/同义词等其它对象类型.
 - **可选 A**: `--dump --native` → 检测并 spawn `dexp` (装了工具时) , 纯参数转发; 未装则报清晰错误.
 
 ## 测试策略

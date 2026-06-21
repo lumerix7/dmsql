@@ -141,6 +141,9 @@ export async function dump(
     !opts.dataOnly && schemaScoped ? await resolveSequences(conn, tables, opts) : [];
   // 用户索引 (GENERATED='N', 跳过约束背书/系统索引) - 随所导表一起出 (不限 schema 级) , 数据后建.
   const indexes = !opts.dataOnly ? await resolveIndexes(conn, tables) : [];
+  // 视图/函数/过程/触发器 (schema 级对象; 仅整 schema 导出时随出, 同序列) , 脚本末尾建.
+  const objects =
+    !opts.dataOnly && schemaScoped ? await resolveObjects(conn, tables) : [];
   // --disable-fk: 数据前 DISABLE 全部 FK, 数据后 ENABLE (解循环 FK / 自引用行序; 仅有数据时有意义) .
   const fks = opts.disableFk && !opts.schemaOnly ? await resolveFks(conn, tables) : [];
 
@@ -198,6 +201,10 @@ export async function dump(
   }
   for (const idx of indexes) {
     await dumpIndexDdl(conn, idx, opts, out);
+  }
+  // 视图 (FORCE) → 函数 → 过程 → 触发器 (末尾; CREATE OR REPLACE 顺序无关, 首用重编译)
+  for (const obj of objects) {
+    await dumpObjectDdl(conn, obj, opts, out);
   }
 
   // 不写"尾部注释": DM 把末尾独立的纯注释片段当作空语句 → 解析报错 (回放会失败) .
@@ -610,4 +617,88 @@ async function resolveFks(conn: Connection, tables: TableRef[]): Promise<FkRef[]
     process.stderr.write('dmdump: warning: ALL_CONSTRAINTS (FK) query failed, --disable-fk skipped\n');
   }
   return out;
+}
+
+/** 对象引用: owner.name + OBJECT_TYPE (VIEW/FUNCTION/PROCEDURE/TRIGGER) */
+interface ObjRef {
+  owner: string;
+  name: string;
+  type: string;
+}
+
+/**
+ * 去 owner 前缀: GET_DDL 对视图/过程/触发器可能产**不带引号**的 `OWNER.` (大写名) 或带引号
+ * `"OWNER".` (小写名) , 两种都剥. 词边界避免误删更长标识符的一部分.
+ */
+function stripOwnerPrefix(ddl: string, owner: string): string {
+  const esc = owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return ddl
+    .replace(new RegExp(`"${esc}"\\.`, 'g'), '')
+    .replace(new RegExp(`\\b${esc}\\.`, 'g'), '');
+}
+
+/**
+ * 解析视图/函数/过程/触发器 (schema 级对象; 仅整 schema 导出时随出) .
+ * 一次查 ALL_OBJECTS, 按 类别序 (视图→函数→过程→触发器) + 名字 排, 供末尾建.
+ */
+async function resolveObjects(conn: Connection, tables: TableRef[]): Promise<ObjRef[]> {
+  const owners = [...new Set(tables.map((t) => t.owner))];
+  const ownerList = owners.map((o) => `'${escLit(o)}'`).join(', ');
+  const sql =
+    `SELECT OWNER, OBJECT_NAME, OBJECT_TYPE FROM ALL_OBJECTS ` +
+    `WHERE OWNER IN (${ownerList}) AND OBJECT_TYPE IN ('VIEW','FUNCTION','PROCEDURE','TRIGGER') ` +
+    `ORDER BY DECODE(OBJECT_TYPE,'VIEW',1,'FUNCTION',2,'PROCEDURE',3,'TRIGGER',4), OWNER, OBJECT_NAME`;
+  const out: ObjRef[] = [];
+  try {
+    const res = await runStatement(conn, sql);
+    if (res.kind === 'query') {
+      for await (const row of res.rows) {
+        out.push({ owner: String(row.OWNER), name: String(row.OBJECT_NAME), type: String(row.OBJECT_TYPE) });
+      }
+    }
+  } catch {
+    process.stderr.write('dmdump: warning: ALL_OBJECTS query failed, skipping views/routines/triggers\n');
+  }
+  return out;
+}
+
+/**
+ * 单个视图/函数/过程/触发器 DDL (GET_DDL, 已是 CREATE OR REPLACE 幂等) :
+ * - 视图: 注入 FORCE (CREATE OR REPLACE FORCE VIEW) → 顺序无关 (视图依赖视图/循环也能建, 首用重验) ; `;` 终止.
+ * - 函数/过程/触发器: PL/SQL 块, 以**独占行 `/`** 终止 (对齐 DM disql) .
+ */
+async function dumpObjectDdl(
+  conn: Connection,
+  obj: ObjRef,
+  opts: DumpOptions,
+  out: NodeJS.WritableStream
+): Promise<void> {
+  if (opts.verbose) {
+    process.stderr.write(`dmdump: dumping ${obj.type.toLowerCase()} ${obj.owner}.${obj.name}\n`);
+  }
+  const sql = `SELECT DBMS_METADATA.GET_DDL('${obj.type}', '${escLit(obj.name)}', '${escLit(obj.owner)}') AS DDL FROM DUAL`;
+  let ddl = '';
+  try {
+    const res = await runStatement(conn, sql);
+    if (res.kind === 'query') {
+      for await (const row of res.rows) ddl = row.DDL == null ? '' : String(row.DDL);
+    }
+  } catch {
+    process.stderr.write(`dmdump: warning: GET_DDL failed for ${obj.type} ${obj.owner}.${obj.name}\n`);
+    return;
+  }
+  ddl = ddl.replace(/\r\n/g, '\n').trim();
+  if (!ddl) return;
+  if (opts.noOwner) ddl = stripOwnerPrefix(ddl, obj.owner);
+
+  if (obj.type === 'VIEW') {
+    ddl = ddl.replace(/^CREATE OR REPLACE\s+VIEW\b/i, 'CREATE OR REPLACE FORCE VIEW');
+    out.write(ddl);
+    if (!ddl.endsWith(';')) out.write(';');
+    out.write('\n\n');
+  } else {
+    // 函数/过程/触发器: PL/SQL 块, 独占行 / 终止
+    out.write(ddl);
+    out.write('\n/\n\n');
+  }
 }

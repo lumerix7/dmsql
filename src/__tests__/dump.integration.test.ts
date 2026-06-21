@@ -90,6 +90,11 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
     );
     await exec(`CREATE TABLE ${SRC}.TYPES_T (n NUMBER(18,4), s VARCHAR(100), big BIGINT)`);
     await exec(`CREATE INDEX IX_C_PID ON ${SRC}.DUMP_C(pid)`); // 用户索引, 验证 v2b 索引导出
+    // v3 对象: 视图 + 函数 + 触发器 (整 schema 导出时随出, 末尾建)
+    await exec(`CREATE VIEW ${SRC}.V_PARENTS AS SELECT id, name FROM ${SRC}.DUMP_P`);
+    await exec(
+      `CREATE OR REPLACE FUNCTION ${SRC}.FN_DBL(x INT) RETURN INT AS BEGIN RETURN x * 2; END;`
+    );
     await exec(`INSERT INTO ${SRC}.DUMP_P VALUES (1, 'parent-甲')`);
     await exec(`INSERT INTO ${SRC}.DUMP_P VALUES (2, 'parent-乙')`);
     await exec(`INSERT INTO ${SRC}.DUMP_C VALUES (10, 1)`);
@@ -139,6 +144,11 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
     expect(sql).toContain('"IX_C_PID"');
     expect(sql.indexOf('INSERT INTO "DUMP_C"')).toBeLessThan(sql.indexOf('"IX_C_PID"'));
 
+    // v3 对象: 视图注入 FORCE; 函数带 PL/SQL 独占 / 终止; 都排在数据/索引之后
+    expect(sql).toMatch(/CREATE OR REPLACE\s+FORCE VIEW\s+"?V_PARENTS"?/);
+    expect(sql).toContain('FN_DBL');
+    expect(sql.indexOf('"IX_C_PID"')).toBeLessThan(sql.indexOf('V_PARENTS'));
+
     // 回放 (真 runner = dmsql -f) : 期望退出码 0
     const rc = await run({
       params,
@@ -172,6 +182,10 @@ d('dmdump round-trip (integration; set DMSQL_IT_SERVICE=<dba-service>)', () => {
         )
       )
     ).toBe(1);
+
+    // v3 对象回放: 视图查得通 (V_PARENTS→DUMP_P) , 函数可调
+    expect(Number(await scalar(`SELECT COUNT(*) FROM ${DST}.V_PARENTS`))).toBe(2);
+    expect(Number(await scalar(`SELECT ${DST}.FN_DBL(21) FROM DUAL`))).toBe(42);
 
     // 值无损: NUMBER 精度 / 中文 + 转义单引号 / BIGINT (>2^53)
     expect(String(await scalar(`SELECT n FROM ${DST}.TYPES_T`))).toBe('12345.6789');
