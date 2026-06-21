@@ -54,7 +54,7 @@ core 要么再抽第三个共享库 (3 包 monorepo) , 而用 dmdump 者必装 d
 - 输出可控: 仅 DDL / 仅数据 / DDL+数据.
 
 目标 (后续):
-- 整 **schema** 导出: 自动按依赖顺序 (序列 → 表 → 数据 → 约束/索引 → 外键 → 视图 → 过程) .
+- 整 **schema** 导出: 自动按依赖顺序 (序列 → **FK 拓扑排序的表 + 数据** → 索引 → 视图/过程; 实现见"导出流程与对象顺序") .
 - 大表数据走 CSV (复用 `\copy`) 而非逐行 INSERT.
 
 非目标 (首版明确不做):
@@ -102,19 +102,20 @@ dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输
 
 ## 导出流程与对象顺序 (依赖安全)
 
-为保证 `-f` 回放不因依赖/外键失败, 顺序:
+> ⚠ **本节已按 v2a 实测重写** (2026-06-25). 原设计的"剥离外键 / FK 延后"在本机 DM **不可行**
+> (`GET_DDL('REF_CONSTRAINT')` 报"无效的对象类型", `SET_TRANSFORM_PARAM('REF_CONSTRAINTS'/`
+> `'CONSTRAINTS_AS_ALTER')` 报"非法的参数数据") , 故改用**拓扑排序**. 详见末尾"分期 v2a 落地修正".
 
-1. `SET_TRANSFORM_PARAM`: 关 `STORAGE`/`SEGMENT_ATTRIBUTES` (去物理属性) , 开 `SQLTERMINATOR`/`PRETTY`.
-2. **序列** (`GET_DDL('SEQUENCE', ...)`) -- 表默认值可能引用.
-3. **表结构** (`GET_DDL('TABLE', ...)`) , 但**剥离外键** (FK 延后) ; PK/UNIQUE/CHECK 可随表或随后.
-4. **数据** (逐表 INSERT 或 CSV) -- 此时无 FK, 任意表序均可载入.
-5. **索引** (`GET_DDL('INDEX', ...)`, 跳过 PK/UNIQUE 自动建的) .
-6. **外键** (`GET_DDL('REF_CONSTRAINT', ...)`) -- 全部数据到位后再加.
-7. **视图 / 过程 / 函数 / 触发器** (按依赖, 末尾) .
+为保证 `-f` 回放不因依赖/外键失败, **实际顺序** (✅=已落地 v2a, ⏳=待 v2b/v3):
 
-> FK 剥离/延后: 用 `SET_TRANSFORM_PARAM(..., 'CONSTRAINTS_AS_ALTER', true)` 或 `'REF_CONSTRAINTS', false`
-> 控制 (DM 具体支持的参数名**待验证**) ; 退路: 表 DDL 用 `'CONSTRAINTS', false`, 之后单独
-> `ALTER TABLE ADD CONSTRAINT` (PK/UNIQUE/CHECK/FK 各自 `GET_DDL('CONSTRAINT'/'REF_CONSTRAINT')`) .
+1. ✅ `SET_TRANSFORM_PARAM`: 本机仅 `STORAGE` 生效, 其余 (`SEGMENT_ATTRIBUTES`/`SQLTERMINATOR`/`PRETTY`/`EMIT_SCHEMA`) 报不支持, 逐条 try/catch 跳过.
+2. ✅ **序列** (`GET_DDL('SEQUENCE', ...)`) -- 排在表前 (表默认值可能引用) ; 仅整 schema 导出 (无 `-t`) 时随出.
+3. ✅ **表 + 数据, 按 FK 依赖拓扑排序** (父表在前): 表 DDL 保持 `GET_DDL('TABLE')` 原样 (**PK/FK 内联, 不剥离**) , 用 `ALL_CONSTRAINTS` (R 型自 join 取 child→parent) 建依赖图 DFS 后序; 逐表 `CREATE TABLE` + 逐行 `INSERT` 交错. **父先建先灌 → 子表内联 FK 创建时父表已在、子数据引用的父行已存在**, 无需剥离/延后约束. 循环 FK 检测到 → 告警 + 尽力序 (回放可能需 `--disable-fk`, 见 v2b).
+4. ⏳ **索引** (`GET_DDL('INDEX', ...)`, 跳过 PK/UNIQUE 背书与系统生成的) -- v2b.
+5. ⏳ **视图 / 过程 / 函数 / 触发器** (按依赖, 末尾) -- v3.
+
+> **`--clean` 的 DROP/TRUNCATE 走反序** (子表先于父表, 避免 FK 阻塞) ; 表全部 drop 后再 drop 序列.
+> **循环 FK / 自引用行序** 拓扑排序覆盖不了, 计划用可选 `--disable-fk` (逐 FK `ALTER TABLE DISABLE`→灌→`ENABLE`, DM 实测可用) 解决, 默认关 (见 v2b).
 
 ## 数据导出: INSERT 字面量转义
 
