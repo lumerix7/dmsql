@@ -189,7 +189,7 @@ function helpText(): string {
     '  \\sv <view>        show view definition',
     '  \\sf <func>        show function/procedure source',
     '  \\conninfo         current connection info',
-    '  \\encoding [enc]   show/switch output byte encoding (default gb18030; e.g. gb18030, utf8; env DMSQL_ENCODING)',
+    '  \\encoding [enc]   show/switch output byte encoding (default utf8; e.g. gb18030; env DMSQL_ENCODING)',
     '  \\dservice [name]  list configured services or one service (dmsql-specific)',
     '  \\! [cmd]          run shell command (no arg: subshell)',
     '  \\cd [dir]         change working directory',

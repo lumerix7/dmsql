@@ -59,6 +59,12 @@ cd "$ROOT_DIR"
 echo "Installing npm dependencies..."
 npm install
 
+# 质量门: 打包/安装前先 typecheck + test, 失败即停 (set -e) , 不把坏代码装到全局.
+echo "Type-checking (tsc --noEmit)..."
+npm run typecheck
+echo "Running tests (vitest)..."
+npm test
+
 # Remove any prior install/link of this package so re-runs are idempotent
 # (avoids "EEXIST: file already exists" on the bin).
 echo "Removing any existing global $PACKAGE_NAME..."

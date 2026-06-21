@@ -3,7 +3,8 @@
  *
  * psql 切的是"客户端传输编码 client_encoding", 由服务器转换字节流; dmsql 用 dmdb 驱动,
  * 数据到手已是 JS string (Unicode) , 这里切的是"写到 stdout/stderr 的字节编码" --
- * 默认 gb18030 (贴近 DM 中文环境) ; UTF-8 终端可用 DMSQL_ENCODING=utf8 或 \encoding utf8 切回.
+ * 默认 utf8 (Node 默认, 适配 Linux/mac/现代终端) ; Windows 老 cmd (GBK/CP936) 可用
+ * DMSQL_ENCODING=gb18030 或 \encoding gb18030 切换 (gb18030 是 GBK 超集, 覆盖全 Unicode 不丢字).
  *
  * 实现: 收口到 process.stdout/stderr.write 一处拦截 (非 utf8 时把 string 先转 Buffer) ,
  * 不必改散落各处的 write 调用. Node 内置无 GBK 编码, 故用 iconv-lite.
@@ -11,7 +12,7 @@
 
 import iconv from 'iconv-lite';
 
-export const DEFAULT_OUTPUT_ENCODING = 'gb18030';
+export const DEFAULT_OUTPUT_ENCODING = 'utf8';
 
 let outputEncoding = DEFAULT_OUTPUT_ENCODING;
 
