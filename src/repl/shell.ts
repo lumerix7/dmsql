@@ -1193,7 +1193,7 @@ function printWelcome(clientVersion: string, serverVersion: string): void {
   const server = serverVersion ? `, server ${serverVersion}` : '';
   process.stdout.write(
     chalk.cyan(`dmsql (${clientVersion}${server})\n`) +
-      chalk.gray('Type "help" for help.\n')
+      chalk.gray('Type "help" for help.\n\n')
   );
 }
 
