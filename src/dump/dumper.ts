@@ -397,9 +397,18 @@ async function dumpTableData(
 
   // 仅数据 + clean 的 TRUNCATE 已由 dump() 的 --clean 阶段反序统一发出 (子表先) .
 
-  // extendedMetaData=true: dmdb 默认 metaData 只有列名; 开启后才拿到 dbTypeName,
-  // 而 toSqlLiteral 的引号判定完全依赖列类型 (见 literal.ts 头部说明) .
-  const res = await runStatement(conn, `SELECT * FROM ${tableRef(t, false)}`, [], undefined, true, true);
+  // 先用空结果拿扩展元数据，再对时间戳列启用列级 STRING 精确取回：dmdb 默认返回 JS Date，
+  // 会把 TIMESTAMP(N) 截到毫秒并丢失 WITH TIME ZONE 的原偏移。
+  const selectSql = `SELECT * FROM ${tableRef(t, false)}`;
+  const meta = await runStatement(conn, `${selectSql} WHERE 1=0`, [], undefined, true, true);
+  if (meta.kind !== 'query') return;
+  for await (const _row of meta.rows) {
+    // 空结果；消费迭代器以关闭 resultSet。
+  }
+  const exactStringColumns = meta.columns
+    .filter((c) => isExactStringType(c.dbTypeName))
+    .map((c) => c.name);
+  const res = await runStatement(conn, selectSql, [], undefined, true, true, exactStringColumns);
   if (res.kind !== 'query') return;
 
   const cols = res.columns;
@@ -428,6 +437,12 @@ async function dumpTableData(
     if (count > 0) out.write('\n');
   }
   if (opts.verbose) process.stderr.write(`dmdump:   ${count} row(s) from ${t.owner}.${t.name}\n`);
+}
+
+/** 这些类型经 JS Date 会丢失小数秒精度或时区，必须按驱动原串取回。 */
+function isExactStringType(dbTypeName: string | undefined): boolean {
+  const t = (dbTypeName ?? '').toUpperCase();
+  return t.includes('TIMESTAMP') || t.includes('DATETIME');
 }
 
 /** 表引用: noOwner → "tab"; 否则 "owner"."tab" */

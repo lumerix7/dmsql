@@ -40,7 +40,10 @@ export async function runStatement(
   autoCommit = true,
   // 默认 false: dmdb 的 metaData 默认只含列名 (无 dbTypeName) ; 仅 dmdump 等需要按列类型
   // 决策的调用方开启, 拿回 dbTypeName/precision/scale/nullable. 对 dmsql 显示路径无影响.
-  extendedMetaData = false
+  extendedMetaData = false,
+  // 指定列按字符串精确取回。dmdump 用于 TIMESTAMP(N)/WITH TIME ZONE，避免 JS Date
+  // 截断到毫秒并丢失原时区；其它调用方不传时保持原行为。
+  fetchAsStringColumns: string[] = []
 ): Promise<StatementResult> {
   const raw = conn.raw();
   let result: dmdb.Result<Row>;
@@ -51,6 +54,13 @@ export async function runStatement(
       autoCommit,
       // dmdb 类型未声明 extendedMetaData (node-oracledb 风格扩展) , 故经 unknown 透传
       ...(extendedMetaData ? ({ extendedMetaData: true } as Record<string, unknown>) : {}),
+      ...(fetchAsStringColumns.length > 0
+        ? {
+            fetchInfo: Object.fromEntries(
+              fetchAsStringColumns.map((name) => [name, { type: dmdb.STRING }])
+            ),
+          }
+        : {}),
     } as dmdb.ExecuteOptions);
   } catch (error) {
     throw mapError(error, sql);

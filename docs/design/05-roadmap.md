@@ -41,7 +41,7 @@
 - [x] 配置支持 YAML (优先) / JSON, 全局 `~/.config/dmsql/config.{yaml,json}`
 - [x] 修复: 多个 `-c` 之间的语句边界 (`extractItems` 每来源 flush)
 - [x] SEA 单文件可执行打包脚本 (`scripts/build-sea.mjs`, 实验性, 本机构建)
-- [x] 导出/导入 (迁移) -- **纯客户端逻辑导出, 独立 bin `dmdump`** (同包多 bin, 生成 `.sql`, `dmsql -f` 回放; 零外部依赖, 见 [06-logical-dump.md](06-logical-dump.md)) . **v1 已落地**: 纯函数 `toSqlLiteral` (单测) + 表 DDL (`GET_DDL`) + 逐行 INSERT (`extendedMetaData` 取列类型) ; `-n/-N/-t/-T` 选择, `--schema-only/--data-only/--clean/--owner/--target-schema`, `-f/-F/-v`; 真库 round-trip 通过 (**手测, 需活库**; 自动化 round-trip 待补) . v2 (整 schema 对象顺序/序列/索引/FK/大表 CSV) , v3 (视图/过程/触发器) , 可选 A (`dexp` 转发) 待续.
+- [x] 导出/导入 (迁移) -- **纯客户端逻辑导出, 独立 bin `dmdump`** (同包多 bin, 生成自包含 `.sql`, `dmsql -f` 回放; 零外部依赖, 见 [06-logical-dump.md](06-logical-dump.md)) . v1-v3 已落地: 表/序列/FK 拓扑/用户索引/视图/函数/过程/触发器，INSERT 或内联 `--copy`，BIT 与 TIMESTAMP(6)/WITH TIME ZONE 高保真；真库自动化 round-trip 覆盖结构、对象和逐值校验. 可选 A (`dexp` 转发) 待续.
 - [x] `\set` 变量系统 (M5-a, `core/vars.ts`: `:name`/`:'name'`/`:"name"` 插值 + 自动变量)
 - [x] REPL 内分页 (pager 与 readline 协作, 见 M3)
 

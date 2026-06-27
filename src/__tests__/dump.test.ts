@@ -40,6 +40,14 @@ describe('toSqlLiteral', () => {
     expect(toSqlLiteral(Infinity, 'FLOAT')).toBe('NULL');
   });
 
+  it('BIT/BOOLEAN: 统一输出 DM 可回放的 0/1', () => {
+    expect(toSqlLiteral(true, 'BOOLEAN')).toBe('1');
+    expect(toSqlLiteral(false, 'BOOL')).toBe('0');
+    expect(toSqlLiteral(1, 'BIT')).toBe('1');
+    expect(toSqlLiteral('false', 'BOOLEAN')).toBe('0');
+    expect(toSqlLiteral('not-a-boolean', 'BOOLEAN')).toBe('NULL');
+  });
+
   it('DATE: TO_DATE 显式格式 (Date 与 string 两路)', () => {
     const d = new Date(2024, 0, 2, 3, 4, 5); // 本地时间 2024-01-02 03:04:05
     expect(toSqlLiteral(d, 'DATE')).toBe("TO_DATE('2024-01-02 03:04:05', 'YYYY-MM-DD HH24:MI:SS')");
@@ -53,8 +61,11 @@ describe('toSqlLiteral', () => {
     expect(toSqlLiteral(d, 'TIMESTAMP')).toBe(
       "TO_TIMESTAMP('2024-01-02 03:04:05.678', 'YYYY-MM-DD HH24:MI:SS.FF')"
     );
-    expect(toSqlLiteral('2024-01-02 03:04:05.000000', 'TIMESTAMP WITH TIME ZONE')).toBe(
-      "TO_TIMESTAMP('2024-01-02 03:04:05.000000', 'YYYY-MM-DD HH24:MI:SS.FF')"
+    expect(toSqlLiteral('2024-01-02 03:04:05.123456 +08:00', 'DATETIME WITH TIME ZONE')).toBe(
+      "TO_TIMESTAMP_TZ('2024-01-02 03:04:05.123456 +08:00', 'YYYY-MM-DD HH24:MI:SS.FF TZH:TZM')"
+    );
+    expect(toSqlLiteral('2024-01-02 03:04:05', 'TIMESTAMP(0)')).toBe(
+      "TO_TIMESTAMP('2024-01-02 03:04:05', 'YYYY-MM-DD HH24:MI:SS')"
     );
   });
 
@@ -87,7 +98,12 @@ describe('toCsvField (--copy 的 CSV 裸值; null = SQL NULL)', () => {
     expect(toCsvField(NaN, 'FLOAT')).toBeNull();
     expect(toCsvField('', 'NUMBER')).toBeNull();
   });
-  it('日期/时间戳 → ISO 串 (无 TO_DATE 包裹)', () => {
+  it('BIT/BOOLEAN → 0/1', () => {
+    expect(toCsvField(true, 'BOOLEAN')).toBe('1');
+    expect(toCsvField(false, 'BIT')).toBe('0');
+    expect(toCsvField('not-a-boolean', 'BOOL')).toBeNull();
+  });
+  it('日期/时间戳 → 精确文本 (无 TO_DATE 包裹)', () => {
     const d = new Date(2026, 5, 1, 12, 30, 45, 678);
     expect(toCsvField(d, 'DATE')).toBe('2026-06-01 12:30:45');
     expect(toCsvField(d, 'TIMESTAMP')).toBe('2026-06-01 12:30:45.678');

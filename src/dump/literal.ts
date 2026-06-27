@@ -23,8 +23,11 @@ export function toSqlLiteral(val: unknown, colDbTypeName: string | undefined): s
   if (isBinaryType(t)) return binaryLiteral(val);
 
   // 日期/时间戳: 显式 TO_DATE/TO_TIMESTAMP 格式, 规避 NLS 依赖
-  if (isTimestampType(t)) return timestampLiteral(val);
+  if (isTimestampType(t)) return timestampLiteral(val, t);
   if (isDateType(t)) return dateLiteral(val);
+
+  // DM BIT/BOOLEAN 使用 0/1 最稳定，避免驱动返回 boolean 后产出非法裸 true/false。
+  if (isBooleanType(t)) return booleanLiteral(val);
 
   // 数值: 原样输出, 不加引号 (高精度 NUMBER / BIGINT 经 fetchAsString/bigint 已是无损串)
   if (isNumericType(t)) return numberLiteral(val);
@@ -36,7 +39,7 @@ export function toSqlLiteral(val: unknown, colDbTypeName: string | undefined): s
 /**
  * 把单元格值转为 CSV 字段的**原始文本** (供 `\copy from stdin csv` 字符串 bind, DM 隐式转换).
  * 与 toSqlLiteral 同样按列类型判, 但产出裸值 (无引号/TO_DATE/HEXTORAW):
- *   日期/时间戳 → ISO 串, 二进制 → hex (无 0x 前缀, 大写) , 数值 → 原样, 字符 → 原样.
+ *   日期/时间戳 → 精确文本, 二进制 → hex (无 0x 前缀, 大写) , 数值 → 原样, 字符 → 原样.
  * 返回 `null` 表示 SQL NULL (调用方写 NULL 标记) ; 数值的 NaN/Inf/空串也归 null.
  */
 export function toCsvField(val: unknown, colDbTypeName: string | undefined): string | null {
@@ -49,6 +52,7 @@ export function toCsvField(val: unknown, colDbTypeName: string | undefined): str
   }
   if (isTimestampType(t)) return val instanceof Date ? formatTimestamp(val) : String(val);
   if (isDateType(t)) return val instanceof Date ? formatDateTime(val) : String(val);
+  if (isBooleanType(t)) return booleanValue(val);
   if (isNumericType(t)) {
     if (typeof val === 'bigint') return val.toString();
     if (typeof val === 'number') return Number.isFinite(val) ? String(val) : null;
@@ -91,12 +95,37 @@ function dateLiteral(val: unknown): string {
 
 /**
  * 时间戳字面量: TO_TIMESTAMP('YYYY-MM-DD HH24:MI:SS.FF', ...) , 带小数秒.
- * 注意 JS `Date` 只到毫秒且会丢时区; TIMESTAMP(N)/WITH TIME ZONE 的高保真应对该列单独
- * fetchAsString 取原串再包 TO_TIMESTAMP[_TZ] -- v1 先记 TODO, 此处按 Date 毫秒尽力还原.
+ * dmdump 会对 TIMESTAMP(N)/WITH TIME ZONE 列单独按字符串精确取回；Date 输入只作为
+ * 其它调用方的毫秒精度兼容路径。带 ` +08:00` 的值用 TO_TIMESTAMP_TZ 显式回放。
  */
-function timestampLiteral(val: unknown): string {
+function timestampLiteral(val: unknown, typeName: string): string {
   const s = val instanceof Date ? formatTimestamp(val) : String(val);
-  return `TO_TIMESTAMP(${quote(s)}, 'YYYY-MM-DD HH24:MI:SS.FF')`;
+  const hasFraction = /:\d{2}\.\d+/.test(s);
+  const offset = s.match(/\s([+-]\d{2}):(\d{2})$/);
+  const baseMask = `YYYY-MM-DD HH24:MI:SS${hasFraction ? '.FF' : ''}`;
+
+  // dmdb 的列级 STRING 取回会保留 ` +08:00`；按显式 TZH:TZM 回放，避免会话时区参与。
+  if (typeName.includes('WITH TIME ZONE') && offset) {
+    return `TO_TIMESTAMP_TZ(${quote(s)}, '${baseMask} TZH:TZM')`;
+  }
+  return `TO_TIMESTAMP(${quote(s)}, '${baseMask}')`;
+}
+
+/** BIT/BOOLEAN 字面量统一为 0/1；无法识别的值退化 NULL，避免非法脚本。 */
+function booleanLiteral(val: unknown): string {
+  return booleanValue(val) ?? 'NULL';
+}
+
+function booleanValue(val: unknown): '0' | '1' | null {
+  if (typeof val === 'boolean') return val ? '1' : '0';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return null;
+    return val === 0 ? '0' : '1';
+  }
+  const s = String(val).trim().toLowerCase();
+  if (s === '1' || s === 'true') return '1';
+  if (s === '0' || s === 'false') return '0';
+  return null;
 }
 
 /** 二进制字面量: HEXTORAW('AABB..') ; Buffer → hex, string 去可选 0x 前缀后当 hex */
@@ -128,9 +157,13 @@ function formatTimestamp(d: Date): string {
 // --- 类型判定 (按 dbTypeName 大写串) ---
 
 function isNumericType(t: string): boolean {
-  return /\b(NUMBER|NUMERIC|DECIMAL|DEC|INT|INTEGER|BIGINT|SMALLINT|TINYINT|BYTE|FLOAT|DOUBLE|REAL|BIT)\b/.test(
+  return /\b(NUMBER|NUMERIC|DECIMAL|DEC|INT|INTEGER|BIGINT|SMALLINT|TINYINT|BYTE|FLOAT|DOUBLE|REAL)\b/.test(
     t
   );
+}
+
+function isBooleanType(t: string): boolean {
+  return /\b(BIT|BOOLEAN|BOOL)\b/.test(t);
 }
 
 function isDateType(t: string): boolean {

@@ -1,6 +1,6 @@
-# 逻辑导出 / 导入 (dump / restore) -- 设计 (未实现)
+# 逻辑导出 / 导入 (dump / restore) -- 设计与实现
 
-> 状态: **设计定稿, 暂不实现**. 形态已定 (独立 bin `dmdump`, 见下) ; 落地分期见末尾.
+> 状态: **v1-v3 已实现并有真库 round-trip 集成测试**. 形态为独立 bin `dmdump`; 已知边界见末尾.
 
 ## 背景与决策
 
@@ -96,9 +96,8 @@ dmdump --service example -f backup.sql         # 写文件 (-f 在 dmdump 里是
 - **落到哪个 schema**: 默认**不**自动写 `SET SCHEMA` -- 由回放端决定 (`dmsql --schema X -f` 或 `--service`) ;
   要把目标焊进脚本则用 `--target-schema <name>` 在脚本头注入 `SET SCHEMA "<name>"`. (pg_dump 无此 flag,
   本设计自创; 与回放端 `dmsql --schema` 部分冗余, 二选一即可.)
-- **单文件 vs 目录束**: 纯 INSERT 时 `.sql` 自包含; 一旦走 **CSV 路 (`\copy ... from sidecar.csv`)**, `.sql`
-  会引用外部 CSV → **不再是单文件** (像 pg_dump 的 directory 格式) . 需明确: 默认走 INSERT 保持单文件;
-  CSV 路产出"一个目录" (含 `.sql` + 多个 `.csv`) , 文档/提示说清, 别让用户以为单文件可搬走.
+- **单文件**: 默认 INSERT 与 `--copy` 都是自包含 `.sql`; `--copy` 使用内联
+  `\copy ... from stdin csv` + 数据 + `\.`，不生成 sidecar CSV，也没有相对路径问题.
 
 ## 导出流程与对象顺序 (依赖安全)
 
@@ -106,7 +105,7 @@ dmdump --service example -f backup.sql         # 写文件 (-f 在 dmdump 里是
 > (`GET_DDL('REF_CONSTRAINT')` 报"无效的对象类型", `SET_TRANSFORM_PARAM('REF_CONSTRAINTS'/`
 > `'CONSTRAINTS_AS_ALTER')` 报"非法的参数数据") , 故改用**拓扑排序**. 详见末尾"分期 v2a 落地修正".
 
-为保证 `-f` 回放不因依赖/外键失败, **实际顺序** (✅=已落地 v2a, ⏳=待 v2b/v3):
+为保证 `-f` 回放不因依赖/外键失败, **已实现的实际顺序**:
 
 1. ✅ `SET_TRANSFORM_PARAM`: 本机仅 `STORAGE` 生效, 其余 (`SEGMENT_ATTRIBUTES`/`SQLTERMINATOR`/`PRETTY`/`EMIT_SCHEMA`) 报不支持, 逐条 try/catch 跳过.
 2. ✅ **序列** (`GET_DDL('SEQUENCE', ...)`) -- 排在表前 (表默认值可能引用) ; 仅整 schema 导出 (无 `-t`) 时随出.
@@ -149,19 +148,19 @@ dmdump --service example -f backup.sql         # 写文件 (-f 在 dmdump 里是
 | 字符串 (VARCHAR/CHAR/CLOB) | `'...'`, 内部 `'` → `''`; 超长 CLOB 考虑分块拼接 (`||`) 或 `\copy` |
 | 整数/BIGINT | 原样十进制 (BIGINT 经 `bigint`→字符串, 见 query-engine 取数策略) |
 | 高精度 NUMBER | 原样数字串 (已 `fetchAsString=[NUMBER]`, 不丢精度) |
-| FLOAT/DOUBLE | 原样; 注意特殊值 (NaN/Inf) 是否需特判 (**待验证**) |
-| 日期/时间戳 | `TO_DATE('YYYY-MM-DD HH24:MI:SS', ...)` / `TO_TIMESTAMP(...)` 显式格式, 避免 NLS 依赖. **JS `Date` 会丢分秒精度与时区**; 高保真应对 TIMESTAMP(N)/带时区列改用 `fetchAsString` 取原串再包 `TO_TIMESTAMP[_TZ]` (待验证) |
+| FLOAT/DOUBLE | 原样; NaN/Inf 无合法裸字面量，退化为 `NULL` |
+| 日期/时间戳 | DATE 用 `TO_DATE`; TIMESTAMP(N)/WITH TIME ZONE 先按列 `fetchInfo: STRING` 精确取回，再用 `TO_TIMESTAMP`/`TO_TIMESTAMP_TZ` 显式格式回放，保留 6 位小数秒与时区偏移 |
 | BLOB/二进制 | `HEXTORAW('AABB...')` (BLOB 经 `fetchAsBuffer` → Buffer → hex) |
-| 布尔/BIT | DM 对应字面量 (**待验证**) |
+| BIT | 统一输出 `0`/`1` (INSERT 与 `--copy` 均一致). 本机 BOOLEAN 仅可作表达式类型，建表列报 `-6119 无效的数据类型` |
 
 - 批量: 可多行 `INSERT ALL` 或多 `VALUES` 组以提速; 首版可先逐行 (简单, 稳) .
-- 大表阈值: 超过 N 行/字节改用 `\copy <tab> from <csv>` (在脚本里) + 旁路 CSV 文件; v2.
+- 大表阈值自动切换尚未实现；当前由用户显式选择 `--copy`，数据仍内联在单个 `.sql` 中.
 
 ## 限制 / 风险
 
 - **内存**: 逐行读全表; 大表建议 CSV 路 (与现有 `\copy`/取数策略的 LOB 内存权衡一致) .
 - **类型覆盖**: 自定义类型/数组/空间类型等首版可能不支持, 需逐个补字面量规则.
-- **对象覆盖**: 视图/过程/触发器的 `GET_DDL` 需逐类在真库验证 (系统视图 GET_DDL 实测返回空) .
+- **对象覆盖**: VIEW/FUNCTION/PROCEDURE/TRIGGER 已验证; 包/类型/同义词等其它 schema 对象不导出.
 - **依赖排序 (难点)**: 视图引用视图/表, 过程互相调用 -- 严格拓扑排序复杂. v3 退路: 用
   `CREATE OR REPLACE` + 回放时不因单个失败中断 (默认 `ON_ERROR_STOP off`) , 或借 `GET_DDL` 的
   依赖序; 不追求一次成功.
@@ -211,7 +210,7 @@ schema-only/data-only 仍每次指定 (对齐 pg_dump). `ifNotExists`: DM 支持
 
 ## 分期
 
-- **v1 ✅ 已实现**: 独立 bin `dmdump` (package.json 多 bin + esbuild 第二 entry; `npm i -g` 按 bin key 自动建软链, install.sh 仅补文案) ; 对象选择 `-n`/`-N`/`-t`/`-T` (均可重复, 通配, `-t` 支持 `owner.name`) ; 内容 `--schema-only`/`--data-only`/`--clean`(+`--if-exists`)/`--owner`(默认去 owner 限定, 利于迁移) /`--target-schema`(脚本头 `SET SCHEMA`) ; 输出 `-f`/`-F plain`/`-v`; 连接 flag 复用 dmsql. 表 DDL (`GET_DDL('TABLE')`, 去存储) + 逐行 INSERT (列名/类型经 `extendedMetaData` 从查询元数据精确取) ; 单表/通配多表; `-f` 落盘单文件. 字面量转义抽成**纯函数** `toSqlLiteral(val, colDbTypeName)` (单测 16 例) . 真库 round-trip 校验通过 (行数 + 逐值 diff 一致, **手测, 需活库**; 自动化 round-trip 待补) .
+- **v1 ✅ 已实现**: 独立 bin `dmdump` (package.json 多 bin + esbuild 第二 entry; `npm i -g` 按 bin key 自动建软链, install.sh 仅补文案) ; 对象选择 `-n`/`-N`/`-t`/`-T` (均可重复, 通配, `-t` 支持 `owner.name`) ; 内容 `--schema-only`/`--data-only`/`--clean`(+`--if-exists`)/`--owner`(默认去 owner 限定, 利于迁移) /`--target-schema`(脚本头 `SET SCHEMA`) ; 输出 `-f`/`-F plain`/`-v`; 连接 flag 复用 dmsql. 表 DDL (`GET_DDL('TABLE')`, 去存储) + 逐行 INSERT (列名/类型经 `extendedMetaData` 从查询元数据精确取) ; 单表/通配多表; `-f` 落盘单文件. 字面量转义抽成**纯函数** `toSqlLiteral(val, colDbTypeName)`; 真库自动化 round-trip 覆盖结构、对象与逐值校验.
   - **落地修正记录** (与原设计冲突处, 后续接手务必知晓): ① `dbTypeName` 需 `extendedMetaData:true` 才有 (见上文 ⚠) ; ② 列类型直接从 `SELECT *` 的扩展元数据取, **未走 `ALL_TAB_COLUMNS`** (省一次查询, 列序天然对齐) ; ③ 本机 DM 上 `SET_TRANSFORM_PARAM` 仅 `STORAGE` 生效, `SEGMENT_ATTRIBUTES`/`SQLTERMINATOR`/`PRETTY`/`EMIT_SCHEMA` 均报不支持 (逐条 try/catch 跳过) , 故"去 owner"(默认; `--owner` 关闭) 靠**文本剥离 `"OWNER".` 前缀**实现 (非 `EMIT_SCHEMA`) ; ④ **不写尾部独立注释**: DM 把末尾纯注释片段当空语句会解析报错. (注: 2026-06-25 起脚本头也**不再写 `\set ON_ERROR_STOP on`** - 它是 dmsql 专属元命令, disql 等回放会报错; 去掉后无元命令 flush 缓冲, 前导注释附着到首条 SQL 安全, 已真库验证. 遇错即停改由回放端 `dmsql -v ON_ERROR_STOP=on -f`.)
 - **v2a ✅ 已实现**: 整 schema 有序导出的核心 - **序列** (`GET_DDL('SEQUENCE')`) + **表按 FK 依赖拓扑排序** (父表先建先灌, 见下"落地修正"). 序列仅在 schema 级导出 (无 `-t`) 时随出; `--clean` 的 DROP/TRUNCATE 改为**反序** (子表先, 避免 FK 阻塞) , 表 DROP 后再 DROP 序列. 真库 round-trip 通过 (DV2SRC 含序列+父子表 FK → 别 schema 回放: 序列/2+2 行/FK 全部重建, `--clean` 二次回放幂等).
   - **落地修正 (与原设计冲突, 接手务必知晓)**: 原设计的 "FK 延后" 两条路在本机 DM **全不支持** - `GET_DDL('REF_CONSTRAINT',...)` 报"无效的对象类型", `SET_TRANSFORM_PARAM('REF_CONSTRAINTS'/'CONSTRAINTS_AS_ALTER', ...)` 报"非法的参数数据". 故改用**拓扑排序**: 表 DDL 保持 `GET_DDL('TABLE')` 原样 (PK/FK 内联) , 用 `ALL_CONSTRAINTS` (CONSTRAINT_TYPE='R' join 自身取 child→parent) 建依赖图, DFS 后序排父表在前. 纯函数 `orderByDependency(keys, edges)` (单测 6 例) . **不处理循环 FK** (A↔B): 检测到环 → 告警 + 尽力序 (回放可能需手工). `CONSTRAINTS=false` 参数本机**不报错** (区别于上面两个) 但未验证实际剥离效果, 未采用.
@@ -226,7 +225,7 @@ schema-only/data-only 仍每次指定 (对齐 pg_dump). `ifNotExists`: DM 支持
 - DDL 拼装/对象顺序: 用 mock 或对真库小样本断言关键片段.
 - 真库 round-trip: `--dump` → 新 schema `-f` 回放 → 校验行数 + `\d` 结构一致 (类似已有 `\copy` round-trip 测法) .
 
-## 待验证 (实现前)
+## 真库验证结果与剩余边界
 
 已验证 (v1):
 - ✅ `SET_TRANSFORM_PARAM`: 本机 DM 仅 `STORAGE` 生效; `SEGMENT_ATTRIBUTES`/`SQLTERMINATOR`/`PRETTY`/`EMIT_SCHEMA` 报不支持 → 逐条 try/catch 跳过.
@@ -240,9 +239,14 @@ schema-only/data-only 仍每次指定 (对齐 pg_dump). `ifNotExists`: DM 支持
 - ❌ `GET_DDL('REF_CONSTRAINT')` "无效的对象类型"; `SET_TRANSFORM_PARAM('REF_CONSTRAINTS'/'CONSTRAINTS_AS_ALTER',...)` "非法的参数数据" - FK 延后改走拓扑排序 (见分期 v2a).
 - ✅ FK 依赖可查 (`ALL_CONSTRAINTS` R 型自 join) ; `DROP TABLE/SEQUENCE IF EXISTS` 均可用; `--clean` 反序 DROP 不被 FK 阻塞.
 
-仍待验证 (v2b+):
-- `GET_DDL` 对 用户 VIEW / PROCEDURE / FUNCTION / TRIGGER 的可用性与输出.
-- 索引甄别: `ALL_INDEXES` 里 PK/UNIQUE 背书索引 + 系统生成索引 (`INDEX335555xx`) 的过滤规则.
-- BIT/布尔, 自定义类型的字面量写法.
-- TIMESTAMP(N) / WITH TIME ZONE 的精确取回 (Date 丢分秒/时区, v1 已记 TODO; 高保真需对该列单独 `fetchAsString` 取原串) .
-- CSV 路的"目录束"布局与 `\copy` 在回放脚本里的相对路径处理.
+已验证 (v2b-v3 / 2026-07-19 自动化复测):
+- ✅ 用户 VIEW / FUNCTION / PROCEDURE / TRIGGER 的 `GET_DDL`、脚本输出与目标 schema 实际调用均成功.
+- ✅ `ALL_INDEXES.GENERATED='N'` 只导出用户索引; PK/UNIQUE 背书与 `INDEX335555xx` 一类系统索引为 `Y`，集成测试逐名断言不出现在产物中.
+- ✅ BIT 列统一写 `0/1`; INSERT 与 `--copy` 回放一致. BOOLEAN 可用于 `CAST` 表达式，但本机不支持 BOOLEAN 表列，故不属于可导出列类型.
+- ✅ TIMESTAMP(6) 与 WITH TIME ZONE 走列级 STRING 精确取回; round-trip 保留 6 位小数秒和 `+08:00` 偏移.
+- ✅ CSV 采用内联 `\copy ... from stdin csv`，不是目录束; 真回放覆盖中文、逗号/双引号、BLOB、BIT、TIMESTAMP(6)/时区，无相对路径问题.
+- ✅ 集成测试密码符合严格复杂度规则; `beforeAll` 先清上次残留，`afterAll` 删除源/目标用户，真库复测后无测试 schema 残留.
+
+剩余边界:
+- 自定义类型/数组/空间类型不做通用字面量适配，TYPE DDL 也不在当前对象覆盖内；未知标量仅按字符串安全退化.
+- 真·表级循环 FK 的 CREATE、identity 显式值、权限/包/类型/同义词仍未实现，见上文限制.

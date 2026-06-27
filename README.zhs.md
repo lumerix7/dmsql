@@ -450,8 +450,8 @@ dmsql  --service sample -f backup.sql       # 回放 (无 dmrestore)
 - **owner**: 默认去掉 owner 限定 (利于迁移, 对齐 `pg_dump --no-owner` 精神); 用 `--owner` 保留 `"OWNER"."TABLE"`.
 - **dump 默认可配**: config.yaml 顶层 `dump:` (全局) 或 `services.<name>.dump:` (per-service 覆盖) 可设 `owner`/`clean`/`ifExists`/`ifNotExists`/`disableFk`/`copy`/`targetSchema` 默认; 优先级 **CLI flag > service.dump > 全局 dump > 内置默认**, 本次想关掉用 `--no-clean`/`--no-owner`/`--no-if-exists`/`--no-if-not-exists`/`--no-disable-fk`/`--no-copy`. 对象选择与 schema-only/data-only 仍每次指定 (对齐 pg_dump).
 - **`--disable-fk`**: 数据前 `ALTER TABLE ... DISABLE CONSTRAINT`, 数据后 `ENABLE` (ENABLE 会重校验). 用于**循环 FK** (A↔B) 与**自引用行序** (子行物理序在父行前) 拓扑排序覆盖不了的情况; 默认关.
-- **`--copy`**: 数据用 `\copy <表> (列) from stdin csv` + 内联 CSV + `\.` (对齐 pg_dump 的 COPY, 单文件, 回放更快/更小) 取代逐行 INSERT; 默认关. 值按列类型转 CSV 文本 (日期/时间戳 ISO, BLOB hex, NULL→`\N`), 回放靠 DM 字符串 bind 隐式转换. **限制**: 文本字段含独占一行的 `\.` 或字面值 `\N` 会与 COPY 协议冲突 (极罕见; 此类数据用默认 INSERT).
-- 字面量按列类型精确转义 (数值不加引号 / 字符引号 / `TO_DATE`·`TO_TIMESTAMP` / `HEXTORAW`).
+- **`--copy`**: 数据用 `\copy <表> (列) from stdin csv` + 内联 CSV + `\.` (对齐 pg_dump 的 COPY, 单文件, 回放更快/更小) 取代逐行 INSERT; 默认关. 值按列类型转 CSV 文本 (时间戳精确原串, BLOB hex, BIT `0/1`, NULL→`\N`), 回放靠 DM 字符串 bind 隐式转换. **限制**: 文本字段含独占一行的 `\.` 或字面值 `\N` 会与 COPY 协议冲突 (极罕见; 此类数据用默认 INSERT).
+- 字面量按列类型精确转义 (数值不加引号 / 字符引号 / BIT `0/1` / `TO_DATE`·`TO_TIMESTAMP`·`TO_TIMESTAMP_TZ` / `HEXTORAW`); `TIMESTAMP(N) WITH TIME ZONE` 保留小数秒与时区偏移.
 - 脚本头**仅注释 + 可选 `SET SCHEMA`** (无 `\set`/无时间戳 → 纯 SQL 最可移植, 同输入同输出便于 diff); 回放要"遇错即停"加 `dmsql -v ON_ERROR_STOP=on -f`.
 - 注意 **DM 的 DDL 自动提交**: 含 DDL 的回放无法整体回滚; 仅 `--data-only` 进已存在的表才能配 `dmsql -1` 原子.
 - 整 schema 导出 (自动, 对齐 pg_dump 导全部): 序列 + 表按 FK 依赖**拓扑排序** (父先建先灌) + **用户索引** (`GENERATED='N'`) + **视图/函数/过程/触发器** (`GET_DDL`, 视图注 `FORCE` 顺序无关, PL/SQL 独占 `/` 终止, 末尾建). 详见 [设计文档](docs/design/06-logical-dump.md).

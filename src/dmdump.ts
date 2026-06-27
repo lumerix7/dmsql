@@ -186,7 +186,8 @@ Examples:
   dmsql  --service sample  -f backup.sql       replay (no dmrestore needed)
 
 Notes:
-  Output is a plain .sql script; replay with dmsql -f. The script header sets ON_ERROR_STOP on.
+  Output is a plain .sql script; replay with dmsql -f. To stop on the first error,
+  replay with dmsql -v ON_ERROR_STOP=on -f.
   DM commits DDL implicitly, so a DDL-containing replay cannot be rolled back as one transaction;
   use --data-only into existing tables to pair with dmsql -1 (atomic).
   Owner prefixes are dropped by default (eases migration); pass --owner to keep "OWNER"."TABLE".
