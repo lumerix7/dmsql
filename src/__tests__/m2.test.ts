@@ -23,13 +23,14 @@ async function* gen(rows: Row[]): AsyncGenerator<Row> {
   for (const r of rows) yield r;
 }
 
-const params: ConnectionParams = { host: 'h', port: 5236, user: 'SYSDBA', schema: 'APP' };
+const params: ConnectionParams = { host: 'h', port: 5236, user: 'SYSDBA', schema: 'EXAMPLE' };
 const ctx = { params };
 const serviceConfig = {
-  serviceNames: () => ['local', 'prod'],
+  serviceNames: () => ['local', 'example'],
   resolveConnection: ({ service }: { service: string }): ConnectionParams => {
     if (service === 'local') return { host: '127.0.0.1', port: 5236, user: 'SYSDBA' };
-    if (service === 'prod') return { host: '10.0.0.10', port: 5236, user: 'APP', schema: 'APP' };
+    if (service === 'example')
+      return { host: 'db.example.com', port: 5236, user: 'EXAMPLE', schema: 'EXAMPLE' };
     throw new Error(`service "${service}" not found`);
   },
 };
@@ -59,14 +60,14 @@ describe('isMetaCommand', () => {
 
 describe('parsePattern', () => {
   it('无参数按默认 owner, 匹配全部', () => {
-    expect(parsePattern(undefined, 'app')).toEqual({ owner: 'APP', like: '%', hasName: false });
+    expect(parsePattern(undefined, 'example')).toEqual({ owner: 'EXAMPLE', like: '%', hasName: false });
   });
   it('通配 * ? 转 % _ 并大写', () => {
-    expect(parsePattern('ab*', 'app')).toMatchObject({ owner: 'APP', like: 'AB%' });
-    expect(parsePattern('a?c', 'app')).toMatchObject({ owner: 'APP', like: 'A_C' });
+    expect(parsePattern('ab*', 'example')).toMatchObject({ owner: 'EXAMPLE', like: 'AB%' });
+    expect(parsePattern('a?c', 'example')).toMatchObject({ owner: 'EXAMPLE', like: 'A_C' });
   });
   it('schema.name 拆分', () => {
-    expect(parsePattern('sys.dual', 'app')).toEqual({ owner: 'SYS', like: 'DUAL', hasName: true });
+    expect(parsePattern('sys.dual', 'example')).toEqual({ owner: 'SYS', like: 'DUAL', hasName: true });
   });
 });
 
@@ -76,25 +77,25 @@ describe('runMeta 分派', () => {
     expect(r.type).toBe('query');
     if (r.type === 'query') {
       expect(r.sql).toContain('ALL_TABLES');
-      expect(r.sql).toContain("OWNER LIKE 'APP'");
+      expect(r.sql).toContain("OWNER LIKE 'EXAMPLE'");
     }
   });
   it('\\d <表> 返回 describe (解析 pattern: owner/name/verbose)', () => {
-    const r = runMeta('\\d users', ctx);
+    const r = runMeta('\\d sample_table', ctx);
     expect(r.type).toBe('describe');
     if (r.type === 'describe') {
-      expect(r.owner).toBe('APP');
-      expect(r.name).toBe('USERS');
+      expect(r.owner).toBe('EXAMPLE');
+      expect(r.name).toBe('SAMPLE_TABLE');
       expect(r.verbose).toBe(false);
     }
   });
   it('\\d 通配 *: name 转 LIKE 模式 (USER%)', () => {
-    const r = runMeta('\\d user*', ctx);
+    const r = runMeta('\\d sample*', ctx);
     expect(r.type).toBe('describe');
-    if (r.type === 'describe') expect(r.name).toBe('USER%');
+    if (r.type === 'describe') expect(r.name).toBe('SAMPLE%');
   });
   it('\\d+ 设 verbose=true', () => {
-    const r = runMeta('\\d+ users', ctx);
+    const r = runMeta('\\d+ sample_table', ctx);
     expect(r.type).toBe('describe');
     if (r.type === 'describe') expect(r.verbose).toBe(true);
   });
@@ -111,12 +112,12 @@ describe('runMeta 分派', () => {
     }
   });
   it('\\dservice 返回配置 service 文本, 不要求 REPL', () => {
-    const r = runMeta('\\dservice prod', { ...ctx, config: serviceConfig });
+    const r = runMeta('\\dservice example', { ...ctx, config: serviceConfig });
     expect(r.type).toBe('text');
     if (r.type === 'text') {
-      expect(r.text).toContain('prod');
-      expect(r.text).toContain('10.0.0.10:5236');
-      expect(r.text).toContain('APP');
+      expect(r.text).toContain('example');
+      expect(r.text).toContain('db.example.com:5236');
+      expect(r.text).toContain('EXAMPLE');
     }
   });
   it('\\q 返回 quit', () => {
@@ -126,7 +127,7 @@ describe('runMeta 分派', () => {
     expect(() => runMeta('\\x', ctx)).toThrow(/interactive-only/);
   });
   it('REPL 缓冲类命令在非交互下抛 interactive-only', () => {
-    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\w f', '\\s', '\\o', '\\watch', '\\i file.sql', '\\e', '\\ef foo', '\\ev v', '\\a', '\\t', '\\f ,']) {
+    for (const c of ['\\g', '\\gx', '\\p', '\\r', '\\w f', '\\s', '\\o', '\\watch', '\\i file.sql', '\\e', '\\ef example', '\\ev v', '\\a', '\\t', '\\f ,']) {
       expect(() => runMeta(c, ctx)).toThrow(/interactive-only/);
     }
   });
@@ -136,19 +137,19 @@ describe('runMeta 分派', () => {
 
   describe('buildEditTemplate (\\ef/\\ev)', () => {
     it('view: 包成 CREATE OR REPLACE VIEW ... AS, 以 ; 终止', () => {
-      const t = buildEditTemplate('view', 'sysdba', 'v_demo', 'SELECT 1 A FROM DUAL');
-      expect(t).toBe('CREATE OR REPLACE VIEW "SYSDBA"."V_DEMO" AS\nSELECT 1 A FROM DUAL;\n');
+      const t = buildEditTemplate('view', 'sysdba', 'example_view', 'SELECT 1 A FROM DUAL');
+      expect(t).toBe('CREATE OR REPLACE VIEW "SYSDBA"."EXAMPLE_VIEW" AS\nSELECT 1 A FROM DUAL;\n');
     });
     it('function: DM 源码已是完整 CREATE, 仅追加独占行 / 终止 PL/SQL 块', () => {
       const src = 'CREATE OR REPLACE FUNCTION SYSDBA.FN(x INT) RETURN INT AS BEGIN RETURN x; END;';
       expect(buildEditTemplate('function', 'sysdba', 'fn', src)).toBe(src + '\n/\n');
     });
     it('view 无源码 (不存在/无参): 给骨架 SELECT', () => {
-      expect(buildEditTemplate('view', 'APP', 'NEW_VIEW', '')).toContain('SELECT 1 AS col FROM DUAL');
+      expect(buildEditTemplate('view', 'EXAMPLE', 'NEW_VIEW', '')).toContain('SELECT 1 AS col FROM DUAL');
     });
     it('function 无源码: 给骨架 CREATE OR REPLACE FUNCTION 模板', () => {
-      const t = buildEditTemplate('function', 'app', 'NEW_FUNC', '');
-      expect(t).toContain('CREATE OR REPLACE FUNCTION "APP"."NEW_FUNC"');
+      const t = buildEditTemplate('function', 'example', 'NEW_FUNC', '');
+      expect(t).toContain('CREATE OR REPLACE FUNCTION "EXAMPLE"."NEW_FUNC"');
       expect(t).toMatch(/\n\/\n$/);
     });
   });
@@ -174,7 +175,7 @@ describe('runMeta 分派', () => {
     expect(p.type).toBe('query');
     if (p.type === 'query') {
       expect(p.sql).toContain('DBA_TAB_PRIVS');
-      expect(p.sql).toContain("OWNER LIKE 'APP'");
+      expect(p.sql).toContain("OWNER LIKE 'EXAMPLE'");
     }
     if (p.type === 'query' && z.type === 'query') expect(z.sql).toBe(p.sql);
   });

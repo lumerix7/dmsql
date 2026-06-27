@@ -27,7 +27,7 @@
 ```
 # host:port:user:password
 127.0.0.1:5236:SYSDBA:<password>
-10.0.0.10:5236:APP:<password>
+db.example.com:5236:EXAMPLE:<password>
 *:5236:*:<password>
 ```
 

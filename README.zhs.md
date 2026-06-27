@@ -32,11 +32,11 @@ dmsql -c "select * from dual"                     # 执行 SQL 后退出
 dmsql -f script.sql                               # 执行脚本文件
 echo "select 1" | dmsql                           # 管道 stdin
 dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."     # 显式连接参数
-dmsql --service prod -c "..."                     # 使用命名 service
+dmsql --service example -c "..."                  # 使用命名 service
 dmsql -c "select * from t" -o out.csv --csv -t    # 导出 CSV (无表头)
-dmsql myschema -c "select 1"                      # 位置参数 [SCHEMA [USERNAME]] (等价 --schema/-U)
-dmsql myschema SYSDBA -c "select 1"               # --schema/-U flag 优先于位置参数
-dmsql --service prod -l                           # 列 schema 后退出 (DM 无独立 database, 等价 \dn)
+dmsql EXAMPLE -c "select 1"                       # 位置参数 [SCHEMA [USERNAME]] (等价 --schema/-U)
+dmsql EXAMPLE SYSDBA -c "select 1"                # --schema/-U flag 优先于位置参数
+dmsql --service example -l                        # 列 schema 后退出 (DM 无独立 database, 等价 \dn)
 dmsql --list-services                             # 列配置里的 service 后退出 (不连库, dmsql 特有)
 dmsql --completion bash                           # 输出 bash 补全脚本后退出
 ```
@@ -288,7 +288,7 @@ local-#        2;
 local=# \dt                 -- 元命令
 local=# \x on               -- 扩展显示; \timing on 显示耗时
 local=# \c sys              -- 切 schema(SET SCHEMA, 不重连)
-local=# \cservice prod      -- 按配置 service 重连
+local=# \cservice example   -- 按配置 service 重连
 local=# \dservice           -- 查看配置 service 详情
 local=# \q
 ```
@@ -343,15 +343,15 @@ local=# \echo done               -- 写 stdout; \qecho 写查询输出 (受 \o �
 脚本流程控制 `\if`/`\elif`/`\else`/`\endif` (脚本与 REPL 通用, 表达式经 `:var` 插值后按布尔解析):
 
 ```bash
-dmsql -v prod=on -f deploy.sql      # 脚本里据变量选分支
+dmsql -v example=on -f deploy.sql   # 脚本里据变量选分支
 ```
 ```sql
-\if :prod
-  \echo deploying to prod
-\elif :test
-  \echo deploying to test
+\if :example
+  \echo running the example branch
+\elif :sample
+  \echo running the sample branch
 \else
-  \echo deploying to dev
+  \echo running the default branch
 \endif
 ```
 
@@ -371,9 +371,9 @@ select 'create index ix_'||column_name||' on t('||column_name||')'
 dmsql -c '\dt'                # 列当前 schema 的表
 dmsql -c '\dt sys.*'          # 列 SYS 下所有表 (schema.通配)
 dmsql -c '\dt+'               # 表 + 注释; \dtS 跨所有 schema (含系统)
-dmsql -c '\d users'           # 表/视图结构: 列 + 索引 + 主键 + 外键 + 检查约束 (空区块自动省略)
+dmsql -c '\d sample_table'    # 表/视图结构: 列 + 索引 + 主键 + 外键 + 检查约束 (空区块自动省略)
 dmsql -c '\d user*'           # 通配: 逐个描述所有匹配的表/视图 (对齐 psql)
-dmsql -c '\d+ users'          # 上 + 列注释
+dmsql -c '\d+ sample_table'   # 上 + 列注释
 dmsql -c '\dn'                # schema · \du 用户 · \dv 视图 · \di 索引 · \df 函数 · \ds 序列
 dmsql -c '\sv myview'         # 视图定义源码 · \sf myfunc 函数/过程源码
 dmsql -c '\l'                 # 数据库 · \conninfo 连接信息 · \? 帮助
@@ -412,11 +412,11 @@ dmsql -c 'select 1' -P border=2 -P linestyle=unicode   # Unicode box ┌─┬�
 ## 导入导出 \copy (M4)
 
 ```bash
-dmsql -c '\copy users to users.csv'                       # 表 → CSV
+dmsql -c '\copy sample_table to sample.csv'               # 表 → CSV
 dmsql -c '\copy (select * from t where a=1) to t.tsv tsv' # 查询 → TSV
-dmsql -c '\copy users from users.csv csv header'          # CSV → 表 (首行为列名)
-dmsql -c '\copy users to stdout csv header' > users.csv   # 查询结果写 stdout
-cat users.csv | dmsql -c '\copy users from stdin csv header'
+dmsql -c '\copy sample_table from sample.csv csv header'  # CSV → 表 (首行为列名)
+dmsql -c '\copy sample_table to stdout csv header' > sample.csv # 查询结果写 stdout
+cat sample.csv | dmsql -c '\copy sample_table from stdin csv header'
 dmsql -c "\copy t to t.txt csv null 'NULL' delimiter '|'" # NULL 占位 + 自定义分隔符
 ```
 
@@ -429,20 +429,20 @@ dmsql -c "\copy t to t.txt csv null 'NULL' delimiter '|'" # NULL 占位 + 自定
 随包附带独立可执行 `dmdump` (与 `dmsql` 同包多 bin, 对齐 psql 世界的 `pg_dump`) -- 把表的结构 + 数据导成纯 `.sql`, 用 `dmsql -f` 回放重建, 零外部依赖 (不需要 DM 客户端的 `dexp`/`dimp`).
 
 ```bash
-dmdump --service prod                       # 当前/指定 schema 全部表 (DDL+数据) → stdout
-dmdump --service prod -t patrol_point       # 单表
-dmdump --service prod -t 'patrol_*'         # 通配 (* → %, ? → _)
-dmdump --service prod -n APP -N SYS%        # include/exclude schema (可重复)
-dmdump --service prod --schema-only         # 仅 DDL
-dmdump --service prod --data-only           # 仅数据 (逐行 INSERT)
-dmdump --service prod --target-schema DEV   # 脚本头注入 SET SCHEMA "DEV"
-dmdump --service prod -c --if-exists        # 回放前 DROP ... IF EXISTS (反序, 子表先)
-dmdump --service prod --if-not-exists       # CREATE TABLE/SEQUENCE IF NOT EXISTS (幂等建)
-dmdump --service prod --disable-fk          # 数据前 DISABLE FK, 数据后 ENABLE (循环/自引用 FK)
-dmdump --service prod --copy                # 数据用 \copy from stdin csv (回放更快/更小)
-dmdump --service prod -f backup.sql         # 写文件 (-f 是输出文件)
+dmdump --service example                        # 当前/指定 schema 全部表 (DDL+数据) → stdout
+dmdump --service example -t sample_table        # 单表
+dmdump --service example -t 'sample_*'          # 通配 (* → %, ? → _)
+dmdump --service example -n EXAMPLE -N SYS%     # include/exclude schema (可重复)
+dmdump --service example --schema-only          # 仅 DDL
+dmdump --service example --data-only            # 仅数据 (逐行 INSERT)
+dmdump --service example --target-schema SAMPLE # 脚本头注入 SET SCHEMA "SAMPLE"
+dmdump --service example -c --if-exists         # 回放前 DROP ... IF EXISTS (反序, 子表先)
+dmdump --service example --if-not-exists        # CREATE TABLE/SEQUENCE IF NOT EXISTS (幂等建)
+dmdump --service example --disable-fk           # 数据前 DISABLE FK, 数据后 ENABLE (循环/自引用 FK)
+dmdump --service example --copy                 # 数据用 \copy from stdin csv (回放更快/更小)
+dmdump --service example -f backup.sql          # 写文件 (-f 是输出文件)
 
-dmsql  --service dev -f backup.sql          # 回放 (无 dmrestore)
+dmsql  --service sample -f backup.sql       # 回放 (无 dmrestore)
 ```
 
 - 连接 flag 与位置参数复用 `dmsql` (`-h -p -U -W -w --schema --service` + `[schema] [username]`); 密码同样绝不上命令行.
@@ -465,7 +465,7 @@ dmsql -1 -f migrate.sql      # 全部语句包在一个事务: 成功提交, 任
 ## 脚本化: 变量传参与错误控制
 
 ```bash
-dmsql -v env=prod -f deploy.sql                     # 命令行传变量, 脚本里用 :env / :'env' 引用
+dmsql -v env=example -f deploy.sql                  # 命令行传变量, 脚本里用 :env / :'env' 引用
 dmsql -v ON_ERROR_STOP=on -f migrate.sql            # 出错即停 (默认出错继续, 对齐 psql)
 dmsql -e -f script.sql                              # 执行时回显发往服务器的 SQL (走 stderr)
 dmsql -E -c '\dt'                                   # 回显 \d* 生成的字典 SQL (学习/调试)

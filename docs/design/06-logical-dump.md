@@ -72,17 +72,17 @@ core 要么再抽第三个共享库 (3 包 monorepo) , 而用 dmdump 者必装 d
 输出 `-f <file>`/`-F plain`/`-v`. 完整清单见 `dmdump -?` 与末尾"分期".
 
 ```
-dmdump --service prod                       # 导出当前/指定 schema 全部表 (DDL+数据) 到 stdout
-dmdump --service prod -t patrol_point       # 单表
-dmdump --service prod -t 'patrol_*'         # 通配
-dmdump --service prod -n APP                 # 指定 schema (位置参数 dmdump APP 等效)
-dmdump --service prod --schema-only         # 仅 DDL
-dmdump --service prod --data-only           # 仅数据
-dmdump --service prod --target-schema DEV   # 脚本头注入 SET SCHEMA "DEV"
-dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输出文件)
+dmdump --service example                       # 导出当前/指定 schema 全部表 (DDL+数据) 到 stdout
+dmdump --service example -t sample_table       # 单表
+dmdump --service example -t 'sample_*'         # 通配
+dmdump --service example -n EXAMPLE             # 指定 schema (位置参数 dmdump EXAMPLE 等效)
+dmdump --service example --schema-only         # 仅 DDL
+dmdump --service example --data-only           # 仅数据
+dmdump --service example --target-schema SAMPLE # 脚本头注入 SET SCHEMA "SAMPLE"
+dmdump --service example -f backup.sql         # 写文件 (-f 在 dmdump 里是输出文件)
 ```
 
-- 回放: `dmsql --service dev -f backup.sql` (无需新命令/无 `dmrestore`) ; 默认脚本头**不写 `\set`** (纯 SQL 可移植) , 要"遇错即停"加 `dmsql -v ON_ERROR_STOP=on -f`
+- 回放: `dmsql --service sample -f backup.sql` (无需新命令/无 `dmrestore`) ; 默认脚本头**不写 `\set`** (纯 SQL 可移植) , 要"遇错即停"加 `dmsql -v ON_ERROR_STOP=on -f`
   (注意 **DM 的 DDL 自动提交**, `-1` 单事务对含 DDL 的回放无回滚意义, 见限制) .
 - 0 匹配给出明确提示并以非 0 退出.
 - REPL (`dmsql`) 内**不**提供 `\dump`: dump 是独立 bin 的职责, 保持 REPL 纯 psql 形态.
@@ -136,7 +136,7 @@ dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输
 > (默认 false, 不影响 dmsql 显示路径) , dmdump 取数时置 true. DM 返回的 `dbTypeName` 形如
 > `bigint`/`integer`/`text` (小写) 与 `FLOAT`/`VARCHAR` (大写) 混用, 故类型判定一律先 `toUpperCase`.
 >
-> **标识符大小写**: 本库实测对象名是带引号小写存储的 (如 `"patrol_point"`/`"id"`) . owner/表名/列名
+> **标识符大小写**: 对象名可能带引号小写存储 (如 `"sample_table"`/`"id"`) . owner/表名/列名
 > 一律取**精确大小写**并用双引号包: `GET_DDL` 输出已如此; INSERT 的 owner/表名从 `ALL_TABLES` 取,
 > 列名直接取自 `SELECT *` 的扩展元数据 (`extendedMetaData`, 见上 ⚠; **未走 `ALL_TAB_COLUMNS`**, 省一次
 > 查询且列序天然对齐) . pattern 解析可大小写不敏感 (DM `LIKE` 实测不敏感) , 但产出的标识符要精确.
@@ -178,8 +178,8 @@ dmdump --service prod -f backup.sql         # 写文件 (-f 在 dmdump 里是输
 
 ## 默认格式 vs pg_dump (对比基线 + 配置 backlog)
 
-> 2026-06-25 实测对比: 同一张表 (`id int pk, customer varchar(50), amount numeric(10,2), created date`, 3 行,
-> 含 `O'Brien`/中文/NULL) 分别用 `dmdump --service X -t T` (纯默认) 与 PG16 `pg_dump -t demo_orders demo`
+> 2026-06-25 实测对比: 同一张表 (`sample_id int pk, sample_text varchar(50), sample_amount numeric(10,2), sample_date date`, 3 行,
+> 含 `O'Brien`/中文/NULL) 分别用 `dmdump --service X -t T` (纯默认) 与 PG16 `pg_dump -t sample_table example`
 > (纯默认, docker `postgres:16.10`) 导出. 样例存档见 commit 附记 / 会话 scratchpad
 > `pg_default.sql` & `dmdump_default.sql`.
 
@@ -233,7 +233,7 @@ schema-only/data-only 仍每次指定 (对齐 pg_dump). `ifNotExists`: DM 支持
 - ✅ `GET_DDL('TABLE')` 仍带 `"OWNER".` 前缀 (EMIT_SCHEMA 不支持) → "去 owner"(默认; `--owner` 关闭) 用文本剥离实现; 表 DDL CLOB 带 CRLF, 已归一为 LF.
 - ✅ 列类型: 必须 `extendedMetaData:true` (见上文 ⚠) ; FLOAT 特殊值 NaN/Inf 在 SQL 无裸字面量 → 退化 NULL.
 - ✅ round-trip: dump → 别 schema `-f` 回放, 行数 + 逐值 diff 一致 (bigint/FLOAT/中文/`[]` 文本均无损) .
-- ✅ `--clean`/`--if-exists`/`--target-schema`: 本机 127 实测 **DM 支持 `DROP TABLE IF EXISTS`** (对不存在的表 0 行, 不报错, 非 Oracle 行为) ; `SET SCHEMA "X"` 头部注入生效, DROP+CREATE+INSERT 全落入目标 schema; `--clean` 二次回放幂等 (仍 6 行非 12) . (2026-06-23 round-trip: JK_MICROAPPS.patrol_point → 一次性 schema DMDUMP_TEST → 校验 + DROP 清理, 原表无扰动.)
+- ✅ `--clean`/`--if-exists`/`--target-schema`: 本机 127 实测 **DM 支持 `DROP TABLE IF EXISTS`** (对不存在的表 0 行, 不报错, 非 Oracle 行为) ; `SET SCHEMA "X"` 头部注入生效, DROP+CREATE+INSERT 全落入目标 schema; `--clean` 二次回放幂等 (仍 6 行非 12) . (2026-06-23 round-trip, 名称已泛化: EXAMPLE.sample_table → 一次性 schema SAMPLE → 校验 + DROP 清理, 原表无扰动.)
 
 已验证 (v2a):
 - ✅ `GET_DDL('SEQUENCE')` / `GET_DDL('INDEX')` 可用 (INDEX 带 `CREATE OR REPLACE` + STORAGE 子句) .

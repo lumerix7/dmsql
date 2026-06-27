@@ -12,13 +12,13 @@ services:
     # password: SYSDBA   # 可选; 更安全的做法见上方说明
     schema: ''           # 可选: 要连接的 schema (DM 无独立 database)
 
-  # prod:
-  #   host: 10.0.0.10
+  # example:
+  #   host: db.example.com
   #   port: 5236
-  #   user: APP
-  #   schema: APP
+  #   user: EXAMPLE
+  #   schema: EXAMPLE
   #   dump:                  # per-service dmdump 默认 (覆盖下方全局 dump:)
-  #     targetSchema: DEV    # 该 service 导出默认注入 SET SCHEMA "DEV"
+  #     targetSchema: SAMPLE # 该 service 导出默认注入 SET SCHEMA "SAMPLE"
   #     clean: true
 
 # dmdump 默认参数 (全局; 优先级 CLI flag > service.dump > 此处 > 内置默认).

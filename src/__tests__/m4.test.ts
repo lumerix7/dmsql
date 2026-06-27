@@ -37,8 +37,8 @@ describe('extractItems 多来源边界 (多个 -c) ', () => {
 
 describe('parseCopy', () => {
   it('表 to 文件, 默认 csv', () => {
-    expect(parseCopy('\\copy users to out.csv')).toEqual({
-      direction: 'to', source: 'users', file: 'out.csv', format: 'csv', header: false,
+    expect(parseCopy('\\copy sample_table to sample.csv')).toEqual({
+      direction: 'to', source: 'sample_table', file: 'sample.csv', format: 'csv', header: false,
     });
   });
   it('(查询) to 文件 tsv header', () => {
@@ -121,13 +121,19 @@ describe('.dmpass', () => {
     expect(matchDmpass('*:*:SYSDBA:pw', p)).toBe('pw');
   });
   it('不匹配返回 undefined', () => {
-    expect(matchDmpass('otherhost:5236:SYSDBA:pw', p)).toBeUndefined();
+    expect(matchDmpass('db.example.com:5236:SYSDBA:pw', p)).toBeUndefined();
   });
   it('注释与空行忽略', () => {
     expect(matchDmpass('# comment\n\n*:*:SYSDBA:pw', p)).toBe('pw');
   });
   it('转义冒号', () => {
-    expect(parseDmpassLine('a\\:b:5236:test:user:pw')).toEqual(['a:b', '5236', 'test', 'user', 'pw']);
+    expect(parseDmpassLine('a\\:b:5236:example:sample:pw')).toEqual([
+      'a:b',
+      '5236',
+      'example',
+      'sample',
+      'pw',
+    ]);
   });
 });
 
@@ -171,7 +177,7 @@ describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', ()
     fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
     fs.writeFileSync(
       path.join(tmp, 'dmsql', 'config.yaml'),
-      'services:\n  local:\n    host: db.local\n    port: 1521\n    user: ADMIN\n    schema: APP\n'
+      'services:\n  local:\n    host: db.example.com\n    port: 1521\n    user: EXAMPLE\n    schema: EXAMPLE\n'
     );
     const cm = new ConfigManager();
     await cm.load();
@@ -187,22 +193,22 @@ describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', ()
     fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
     fs.writeFileSync(
       path.join(tmp, 'dmsql', 'config.yaml'),
-      'services:\n  local:\n    host: db.local\n    port: 1521\n    user: ADMIN\n    schema: APP\n'
+      'services:\n  local:\n    host: db.example.com\n    port: 1521\n    user: EXAMPLE\n    schema: EXAMPLE\n'
     );
     const cm = new ConfigManager();
     await cm.load();
     const p = cm.resolveConnection({ service: 'local' });
-    expect(p.host).toBe('db.local');
+    expect(p.host).toBe('db.example.com');
     expect(p.port).toBe(1521);
-    expect(p.user).toBe('ADMIN');
-    expect(p.schema).toBe('APP');
+    expect(p.user).toBe('EXAMPLE');
+    expect(p.schema).toBe('EXAMPLE');
   });
 
   it('CLI 字段覆盖显式 service 的同名字段', async () => {
     fs.mkdirSync(path.join(tmp, 'dmsql'), { recursive: true });
     fs.writeFileSync(
       path.join(tmp, 'dmsql', 'config.yaml'),
-      'services:\n  local:\n    host: db.local\n    port: 1521\n    user: ADMIN\n    schema: APP\n'
+      'services:\n  local:\n    host: db.example.com\n    port: 1521\n    user: EXAMPLE\n    schema: EXAMPLE\n'
     );
     const cm = new ConfigManager();
     await cm.load();
@@ -210,12 +216,12 @@ describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', ()
       service: 'local',
       host: '127.0.0.1',
       port: 5236,
-      user: 'JK_MICROAPPS',
+      user: 'SAMPLE',
     });
     expect(p.host).toBe('127.0.0.1');
     expect(p.port).toBe(5236);
-    expect(p.user).toBe('JK_MICROAPPS');
-    expect(p.schema).toBe('APP');
+    expect(p.user).toBe('SAMPLE');
+    expect(p.schema).toBe('EXAMPLE');
   });
 
   it('加载 JSON 全局配置', async () => {
@@ -234,11 +240,11 @@ describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', ()
     fs.writeFileSync(path.join(tmp, 'dmsql', 'config.json'), JSON.stringify({ services: { j: { host: 'json' } } }));
     fs.writeFileSync(
       path.join(tmp, 'dmsql', 'config.yaml'),
-      'services:\n  local:\n    host: yaml-wins\n'
+      'services:\n  local:\n    host: yaml.example.com\n'
     );
     const cm = new ConfigManager();
     await cm.load();
-    expect(cm.resolveConnection({ service: 'local' }).host).toBe('yaml-wins');
+    expect(cm.resolveConnection({ service: 'local' }).host).toBe('yaml.example.com');
   });
 
   it('无配置文件时回退默认值', async () => {
@@ -252,7 +258,7 @@ describe('ConfigManager 全局配置加载 (无项目级查找, 仅全局) ', ()
   it('--service 指定未定义的 service 抛错', async () => {
     const cm = new ConfigManager();
     await cm.load();
-    expect(() => cm.resolveConnection({ service: 'nope' })).toThrow(/not found/);
+    expect(() => cm.resolveConnection({ service: 'sample' })).toThrow(/not found/);
   });
 
   it('history.size: 非负整数有效 (含 0), 负/小数/缺省 → undefined', async () => {

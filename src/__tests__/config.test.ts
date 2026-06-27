@@ -30,15 +30,15 @@ async function loadConfig(yaml: string): Promise<ConfigManager> {
 
 describe('ConfigManager.dumpDefaults', () => {
   it('无 dump: 配置 → 空对象', async () => {
-    const cfg = await loadConfig('services:\n  prod:\n    host: h\n');
+    const cfg = await loadConfig('services:\n  example:\n    host: h\n');
     expect(cfg.dumpDefaults()).toEqual({});
-    expect(cfg.dumpDefaults('prod')).toEqual({});
+    expect(cfg.dumpDefaults('example')).toEqual({});
   });
 
   it('仅全局 dump: → 所有 service 共用', async () => {
-    const cfg = await loadConfig('dump:\n  clean: true\n  owner: false\n  targetSchema: DEV\n');
-    expect(cfg.dumpDefaults()).toEqual({ clean: true, owner: false, targetSchema: 'DEV' });
-    expect(cfg.dumpDefaults('whatever')).toEqual({ clean: true, owner: false, targetSchema: 'DEV' });
+    const cfg = await loadConfig('dump:\n  clean: true\n  owner: false\n  targetSchema: SAMPLE\n');
+    expect(cfg.dumpDefaults()).toEqual({ clean: true, owner: false, targetSchema: 'SAMPLE' });
+    expect(cfg.dumpDefaults('sample')).toEqual({ clean: true, owner: false, targetSchema: 'SAMPLE' });
   });
 
   it('service.dump 覆盖全局 (逐键 merge, 新增键并入)', async () => {
@@ -48,26 +48,26 @@ describe('ConfigManager.dumpDefaults', () => {
         '  clean: true',
         '  ifExists: true',
         'services:',
-        '  prod:',
+        '  example:',
         '    host: h',
         '    dump:',
         '      clean: false', // 覆盖全局 true
-        '      targetSchema: PRODBAK', // 新增
+        '      targetSchema: SAMPLE_BACKUP', // 新增
         '',
       ].join('\n')
     );
     // 全局视角不受 service 影响
     expect(cfg.dumpDefaults()).toEqual({ clean: true, ifExists: true });
-    // prod: clean 被覆盖为 false, ifExists 沿用全局, targetSchema 来自 service
-    expect(cfg.dumpDefaults('prod')).toEqual({
+    // example: clean 被覆盖为 false, ifExists 沿用全局, targetSchema 来自 service
+    expect(cfg.dumpDefaults('example')).toEqual({
       clean: false,
       ifExists: true,
-      targetSchema: 'PRODBAK',
+      targetSchema: 'SAMPLE_BACKUP',
     });
   });
 
   it('未知 service 名 → 只剩全局', async () => {
     const cfg = await loadConfig('dump:\n  ifNotExists: true\n');
-    expect(cfg.dumpDefaults('nope')).toEqual({ ifNotExists: true });
+    expect(cfg.dumpDefaults('sample')).toEqual({ ifNotExists: true });
   });
 });

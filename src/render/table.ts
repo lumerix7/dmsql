@@ -3,8 +3,8 @@
  *
  *  ID | NAME
  * ----+-------
- *   1 | alice
- *   2 | bob
+ *   1 | example
+ *   2 | sample
  * (2 rows)
  */
 

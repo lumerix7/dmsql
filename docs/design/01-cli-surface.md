@@ -70,8 +70,8 @@ dmsql -f script.sql                          # 执行文件
 echo "select 1" | dmsql                      # 管道 stdin
 dmsql -c "select * from t" -o out.csv --csv -t   # 导出 CSV, 无表头
 dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."    # 显式连接
-dmsql --service prod -c "..."                    # 命名连接
-dmsql myschema SYSDBA -c "..."               # 位置参数 [SCHEMA [USERNAME]] (--schema/-U 优先)
+dmsql --service example -c "..."                 # 命名连接
+dmsql EXAMPLE SYSDBA -c "..."                # 位置参数 [SCHEMA [USERNAME]] (--schema/-U 优先)
 ```
 
 流程: 解析 flag → 合并连接配置 → 建连 (可选 `SET SCHEMA`) → `sql-splitter` 拆语句 →

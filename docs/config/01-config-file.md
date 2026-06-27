@@ -71,11 +71,11 @@ services:
     user: SYSDBA
     schema: ''        # 可选: 要连接的 schema (DM 无独立 database)
 
-  prod:
-    host: 10.0.0.10
+  example:
+    host: db.example.com
     port: 5236
-    user: APP
-    schema: APP
+    user: EXAMPLE
+    schema: EXAMPLE
 
 # 可选: REPL 历史保留条数 (默认 500; 对齐 psql HISTSIZE, 亦可 \set HISTSIZE / -v HISTSIZE=)
 history:

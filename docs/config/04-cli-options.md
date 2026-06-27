@@ -23,8 +23,8 @@
 对齐 psql `[DBNAME [USERNAME]]`, 但 DM 无独立 database, 首参即 **schema** `[SCHEMA [USERNAME]]`:
 
 ```bash
-dmsql myschema            # 等价 --schema myschema
-dmsql myschema SYSDBA     # 等价 --schema myschema -U SYSDBA
+dmsql EXAMPLE             # 等价 --schema EXAMPLE
+dmsql EXAMPLE SYSDBA      # 等价 --schema EXAMPLE -U SYSDBA
 ```
 
 schema 来源优先级: `--schema` flag > `-d/--database` (兼容, 告警) > 位置参数 >

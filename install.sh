@@ -115,7 +115,7 @@ Next:
    $BIN_NAME --service <service-name> -c '\dt'
 3. Dump a table (or schema) to a replayable .sql, then replay with $BIN_NAME -f:
    $DUMP_BIN_NAME --service <service-name> -t <table> -f backup.sql
-   $BIN_NAME --service <other-service> -f backup.sql
+   $BIN_NAME --service <sample-service> -f backup.sql
 4. Bash completion is installed; open a new shell, then try:
    $BIN_NAME --service <TAB>     (completes configured service names)
 EOF

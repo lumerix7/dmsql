@@ -32,11 +32,11 @@ dmsql -c "select * from dual"                     # run SQL then exit
 dmsql -f script.sql                               # run a script file
 echo "select 1" | dmsql                           # pipe stdin
 dmsql -U SYSDBA -h 127.0.0.1 -p 5236 -c "..."     # explicit connection params
-dmsql --service prod -c "..."                     # use a named service
+dmsql --service example -c "..."                  # use a named service
 dmsql -c "select * from t" -o out.csv --csv -t    # export CSV (no header row)
-dmsql myschema -c "select 1"                      # positional args [SCHEMA [USERNAME]] (equiv. to --schema/-U)
-dmsql myschema SYSDBA -c "select 1"               # --schema/-U flag takes precedence over positional args
-dmsql --service prod -l                           # list schemas then exit (DM has no separate database; equiv. to \dn)
+dmsql EXAMPLE -c "select 1"                       # positional args [SCHEMA [USERNAME]] (equiv. to --schema/-U)
+dmsql EXAMPLE SYSDBA -c "select 1"                # --schema/-U flag takes precedence over positional args
+dmsql --service example -l                        # list schemas then exit (DM has no separate database; equiv. to \dn)
 dmsql --list-services                             # list configured services then exit (no DB connection; dmsql-specific)
 dmsql --completion bash                           # emit the bash completion script then exit
 ```
@@ -288,7 +288,7 @@ local-#        2;
 local=# \dt                 -- meta-command
 local=# \x on               -- expanded display; \timing on shows elapsed time
 local=# \c sys              -- switch schema (SET SCHEMA, no reconnect)
-local=# \cservice prod      -- reconnect via a configured service
+local=# \cservice example   -- reconnect via a configured service
 local=# \dservice           -- show configured service details
 local=# \q
 ```
@@ -343,15 +343,15 @@ local=# \echo done               -- write to stdout; \qecho writes to the query 
 Script flow control `\if`/`\elif`/`\else`/`\endif` (works in both scripts and the REPL; the expression is interpolated via `:var` then parsed as a boolean):
 
 ```bash
-dmsql -v prod=on -f deploy.sql      # select a branch inside the script based on a variable
+dmsql -v example=on -f deploy.sql   # select a branch inside the script based on a variable
 ```
 ```sql
-\if :prod
-  \echo deploying to prod
-\elif :test
-  \echo deploying to test
+\if :example
+  \echo running the example branch
+\elif :sample
+  \echo running the sample branch
 \else
-  \echo deploying to dev
+  \echo running the default branch
 \endif
 ```
 
@@ -371,9 +371,9 @@ Backslash meta-commands work in `-c` / `-f` / pipes (they must be on their own l
 dmsql -c '\dt'                # list tables in the current schema
 dmsql -c '\dt sys.*'          # list all tables under SYS (schema.wildcard)
 dmsql -c '\dt+'               # tables + comments; \dtS spans all schemas (including system)
-dmsql -c '\d users'           # table/view structure: columns + indexes + primary key + foreign keys + check constraints (empty sections are auto-omitted)
+dmsql -c '\d sample_table'    # table/view structure: columns + indexes + primary key + foreign keys + check constraints (empty sections are auto-omitted)
 dmsql -c '\d user*'           # wildcard: describe each matching table/view one by one (aligned with psql)
-dmsql -c '\d+ users'          # the above + column comments
+dmsql -c '\d+ sample_table'   # the above + column comments
 dmsql -c '\dn'                # schemas · \du users · \dv views · \di indexes · \df functions · \ds sequences
 dmsql -c '\sv myview'         # view definition source · \sf myfunc function/procedure source
 dmsql -c '\l'                 # databases · \conninfo connection info · \? help
@@ -412,11 +412,11 @@ dmsql -c 'select 1' -P border=2 -P linestyle=unicode   # Unicode box ┌─┬�
 ## Import/export \copy (M4)
 
 ```bash
-dmsql -c '\copy users to users.csv'                       # table → CSV
+dmsql -c '\copy sample_table to sample.csv'               # table → CSV
 dmsql -c '\copy (select * from t where a=1) to t.tsv tsv' # query → TSV
-dmsql -c '\copy users from users.csv csv header'          # CSV → table (first row is column names)
-dmsql -c '\copy users to stdout csv header' > users.csv   # write the query result to stdout
-cat users.csv | dmsql -c '\copy users from stdin csv header'
+dmsql -c '\copy sample_table from sample.csv csv header'  # CSV → table (first row is column names)
+dmsql -c '\copy sample_table to stdout csv header' > sample.csv # write the query result to stdout
+cat sample.csv | dmsql -c '\copy sample_table from stdin csv header'
 dmsql -c "\copy t to t.txt csv null 'NULL' delimiter '|'" # NULL placeholder + custom separator
 ```
 
@@ -429,20 +429,20 @@ Options: `csv`/`tsv`, `header`, `null '<string>'` (written on export / turned in
 Ships with a standalone executable `dmdump` (same package, multiple bins, like `pg_dump` in the psql world) - it exports a table's structure + data as plain `.sql`, replayed via `dmsql -f` to rebuild, with zero external dependencies (no need for the DM client's `dexp`/`dimp`).
 
 ```bash
-dmdump --service prod                       # all tables in the current/specified schema (DDL+data) → stdout
-dmdump --service prod -t patrol_point       # a single table
-dmdump --service prod -t 'patrol_*'         # wildcard (* → %, ? → _)
-dmdump --service prod -n APP -N SYS%        # include/exclude schema (repeatable)
-dmdump --service prod --schema-only         # DDL only
-dmdump --service prod --data-only           # data only (row-by-row INSERTs)
-dmdump --service prod --target-schema DEV   # the script header injects SET SCHEMA "DEV"
-dmdump --service prod -c --if-exists        # DROP ... IF EXISTS before replay (in reverse order, child tables first)
-dmdump --service prod --if-not-exists       # CREATE TABLE/SEQUENCE IF NOT EXISTS (idempotent creation)
-dmdump --service prod --disable-fk          # DISABLE FK before data, ENABLE after (cyclic/self-referencing FKs)
-dmdump --service prod --copy                # data via \copy from stdin csv (faster/smaller replay)
-dmdump --service prod -f backup.sql         # write to a file (-f is the output file)
+dmdump --service example                        # all tables in the current/specified schema (DDL+data) → stdout
+dmdump --service example -t sample_table        # a single table
+dmdump --service example -t 'sample_*'          # wildcard (* → %, ? → _)
+dmdump --service example -n EXAMPLE -N SYS%     # include/exclude schema (repeatable)
+dmdump --service example --schema-only          # DDL only
+dmdump --service example --data-only            # data only (row-by-row INSERTs)
+dmdump --service example --target-schema SAMPLE # the script header injects SET SCHEMA "SAMPLE"
+dmdump --service example -c --if-exists         # DROP ... IF EXISTS before replay (in reverse order, child tables first)
+dmdump --service example --if-not-exists        # CREATE TABLE/SEQUENCE IF NOT EXISTS (idempotent creation)
+dmdump --service example --disable-fk           # DISABLE FK before data, ENABLE after (cyclic/self-referencing FKs)
+dmdump --service example --copy                 # data via \copy from stdin csv (faster/smaller replay)
+dmdump --service example -f backup.sql          # write to a file (-f is the output file)
 
-dmsql  --service dev -f backup.sql          # replay (no dmrestore)
+dmsql  --service sample -f backup.sql       # replay (no dmrestore)
 ```
 
 - The connection flags and positional args reuse `dmsql` (`-h -p -U -W -w --schema --service` + `[schema] [username]`); the password is likewise never put on the command line.
@@ -465,7 +465,7 @@ dmsql -1 -f migrate.sql      # all statements wrapped in one transaction: commit
 ## Scripting: variable passing and error control
 
 ```bash
-dmsql -v env=prod -f deploy.sql                     # pass a variable on the command line, referenced in the script as :env / :'env'
+dmsql -v env=example -f deploy.sql                  # pass a variable on the command line, referenced in the script as :env / :'env'
 dmsql -v ON_ERROR_STOP=on -f migrate.sql            # stop on error (default is to continue on error, aligned with psql)
 dmsql -e -f script.sql                              # echo the SQL sent to the server as it runs (to stderr)
 dmsql -E -c '\dt'                                   # echo the dictionary SQL generated by \d* (for learning/debugging)

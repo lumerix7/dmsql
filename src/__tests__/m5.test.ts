@@ -52,12 +52,12 @@ const params = (over: Partial<ConnectionParams> = {}): ConnectionParams => ({
 
 describe('VarStore', () => {
   it('reseedAuto 把连接参数映射到自动变量 (PORT 为字符串) ', () => {
-    const v = new VarStore(params({ schema: 'APP' }));
+    const v = new VarStore(params({ schema: 'EXAMPLE' }));
     expect(v.get('USER')).toBe('SYSDBA');
     expect(v.get('HOST')).toBe('127.0.0.1');
     expect(v.get('PORT')).toBe('5236'); // 字符串
-    expect(v.get('SCHEMA')).toBe('APP');
-    expect(v.get('DBNAME')).toBe('APP'); // 兼容别名: 恒等于 SCHEMA
+    expect(v.get('SCHEMA')).toBe('EXAMPLE');
+    expect(v.get('DBNAME')).toBe('EXAMPLE'); // 兼容别名: 恒等于 SCHEMA
   });
 
   it('schema 缺省时 SCHEMA/DBNAME 均空串', () => {
@@ -68,12 +68,12 @@ describe('VarStore', () => {
 
   it('set/get/has/delete', () => {
     const v = new VarStore();
-    expect(v.has('foo')).toBe(false);
-    v.set('foo', 'bar');
-    expect(v.has('foo')).toBe(true);
-    expect(v.get('foo')).toBe('bar');
-    expect(v.delete('foo')).toBe(true);
-    expect(v.has('foo')).toBe(false);
+    expect(v.has('example')).toBe(false);
+    v.set('example', 'sample');
+    expect(v.has('example')).toBe(true);
+    expect(v.get('example')).toBe('sample');
+    expect(v.delete('example')).toBe(true);
+    expect(v.has('example')).toBe(false);
   });
 
   it('entries 按名排序', () => {
@@ -95,8 +95,8 @@ describe('VarStore', () => {
 describe('interpolate - :name 原样形式', () => {
   it('替换已定义变量', () => {
     const v = new VarStore();
-    v.set('foo', 'bar');
-    expect(interpolate('select :foo from dual', v)).toBe('select bar from dual');
+    v.set('example', 'sample');
+    expect(interpolate('select :example from dual', v)).toBe('select sample from dual');
   });
 
   it('一条语句多个变量', () => {
@@ -143,14 +143,14 @@ describe('interpolate - :name 原样形式', () => {
 describe('interpolate - :\'name\' 字符串字面量形式', () => {
   it('包成 SQL 字符串', () => {
     const v = new VarStore();
-    v.set('foo', 'bar');
-    expect(interpolate("select :'foo' from dual", v)).toBe("select 'bar' from dual");
+    v.set('example', 'sample');
+    expect(interpolate("select :'example' from dual", v)).toBe("select 'sample' from dual");
   });
 
   it('内嵌单引号双写转义', () => {
     const v = new VarStore();
-    v.set('foo', "a'b");
-    expect(interpolate("select :'foo'", v)).toBe("select 'a''b'");
+    v.set('example', "a'b");
+    expect(interpolate("select :'example'", v)).toBe("select 'a''b'");
   });
 
   it('未定义原样保留', () => {
@@ -237,14 +237,14 @@ describe('applySetCommand - \\set', () => {
 
   it('仅名置空串', () => {
     const v = new VarStore();
-    expect(applySetCommand('\\set foo', v).message).toBe("foo = ''");
-    expect(v.get('foo')).toBe('');
+    expect(applySetCommand('\\set example', v).message).toBe("example = ''");
+    expect(v.get('example')).toBe('');
   });
 
   it('名 + 值', () => {
     const v = new VarStore();
-    expect(applySetCommand('\\set foo bar', v).message).toBe("foo = 'bar'");
-    expect(v.get('foo')).toBe('bar');
+    expect(applySetCommand('\\set example sample', v).message).toBe("example = 'sample'");
+    expect(v.get('example')).toBe('sample');
   });
 
   it('保留值内部空格', () => {
@@ -280,9 +280,9 @@ describe('applySetCommand - \\set', () => {
 describe('applySetCommand - \\unset', () => {
   it('删除变量', () => {
     const v = new VarStore();
-    v.set('foo', 'bar');
-    expect(applySetCommand('\\unset foo', v).message).toBe('unset: foo');
-    expect(v.has('foo')).toBe(false);
+    v.set('example', 'sample');
+    expect(applySetCommand('\\unset example', v).message).toBe('unset: example');
+    expect(v.has('example')).toBe(false);
   });
 
   it('缺名抛错', () => {
@@ -453,9 +453,9 @@ describe('runner 级集成 (\\set / :var 端到端, mock 掉建连与执行) ', 
       verbose: false,
       pager: false,
       singleTransaction: false,
-      initialVars: { name: 'APP' },
+      initialVars: { name: 'EXAMPLE' },
     });
-    expect(runStatementMock.mock.calls[0][1]).toBe("select 'APP' from dual");
+    expect(runStatementMock.mock.calls[0][1]).toBe("select 'EXAMPLE' from dual");
   });
 
   it('默认出错继续 (对齐 psql): 第 1 条失败, 第 2 条仍执行, 退出码 1', async () => {

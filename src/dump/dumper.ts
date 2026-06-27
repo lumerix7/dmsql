@@ -5,7 +5,7 @@
  * 产物是纯 .sql, 用 `dmsql -f` 回放, 不依赖 dmrestore.
  *
  * 标识符大小写: owner/表/列一律从数据字典取**精确大小写**并双引号包裹
- *  (本库对象名实测带引号小写存储, 如 "patrol_point"/"id") , 绝不 toUpperCase.
+ *  (对象名可能带引号小写存储, 如 "sample_table"/"id") , 绝不 toUpperCase.
  *  pattern 匹配走 UPPER(...) LIKE UPPER(...) 大小写不敏感, 但产出的标识符精确.
  */
 

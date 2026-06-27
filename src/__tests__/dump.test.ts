@@ -112,7 +112,7 @@ function baseOpts(over: Partial<DumpOptions>): DumpOptions {
     disableFk: false,
     copy: false,
     noOwner: true,
-    defaultSchema: 'APP',
+    defaultSchema: 'EXAMPLE',
     verbose: false,
     version: '0.0.0',
     ...over,
@@ -123,25 +123,25 @@ describe('buildResolveSql', () => {
   it('无 -n/-t: 限定连接缺省 schema', () => {
     const sql = buildResolveSql(baseOpts({}));
     expect(sql).toContain('FROM ALL_TABLES');
-    expect(sql).toContain("UPPER(OWNER) = UPPER('APP')");
+    expect(sql).toContain("UPPER(OWNER) = UPPER('EXAMPLE')");
     expect(sql).toContain('ORDER BY OWNER, TABLE_NAME');
   });
 
   it('-t 通配: * → %, 大小写不敏感匹配', () => {
-    const sql = buildResolveSql(baseOpts({ tables: ['patrol_*'] }));
-    expect(sql).toContain("UPPER(TABLE_NAME) LIKE UPPER('patrol_%')");
+    const sql = buildResolveSql(baseOpts({ tables: ['sample_*'] }));
+    expect(sql).toContain("UPPER(TABLE_NAME) LIKE UPPER('sample_%')");
   });
 
   it('-t owner.name: 解析出 owner 段', () => {
-    const sql = buildResolveSql(baseOpts({ tables: ['APP.t1'] }));
-    expect(sql).toContain("UPPER(OWNER) LIKE UPPER('APP')");
+    const sql = buildResolveSql(baseOpts({ tables: ['EXAMPLE.t1'] }));
+    expect(sql).toContain("UPPER(OWNER) LIKE UPPER('EXAMPLE')");
     expect(sql).toContain("UPPER(TABLE_NAME) LIKE UPPER('t1')");
   });
 
   it('-n include schema 集合', () => {
-    const sql = buildResolveSql(baseOpts({ schemas: ['APP', 'OPS'] }));
-    expect(sql).toContain("UPPER(OWNER) LIKE UPPER('APP')");
-    expect(sql).toContain("UPPER(OWNER) LIKE UPPER('OPS')");
+    const sql = buildResolveSql(baseOpts({ schemas: ['EXAMPLE', 'SAMPLE'] }));
+    expect(sql).toContain("UPPER(OWNER) LIKE UPPER('EXAMPLE')");
+    expect(sql).toContain("UPPER(OWNER) LIKE UPPER('SAMPLE')");
   });
 
   it('-N/-T 生成 NOT 子句', () => {

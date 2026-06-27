@@ -150,8 +150,8 @@ describe('error-mapper v$ 提示', () => {
 
   it('-2106 但 SQL 正常时不提示', () => {
     const e = mapError(
-      { errCode: -2106, message: '无效的表或视图名[FOO]' },
-      'select * from foo'
+      { errCode: -2106, message: '无效的表或视图名[EXAMPLE_TABLE]' },
+      'select * from example_table'
     );
     expect(e.hint).toBeUndefined();
   });
@@ -165,12 +165,12 @@ describe('error-mapper v$ 提示', () => {
 describe('render aligned', () => {
   it('psql 风格表格 + 页脚', async () => {
     const text = await capture((out) =>
-      renderAligned(cols, gen([{ ID: 1, NAME: 'alice' }, { ID: 2, NAME: 'bob' }]), baseOpts, out)
+      renderAligned(cols, gen([{ ID: 1, NAME: 'example' }, { ID: 2, NAME: 'sample' }]), baseOpts, out)
     );
     const lines = text.split('\n');
     expect(lines[1]).toMatch(/^-+\+-+$/); // 分隔线
     expect(text).toContain('(2 rows)');
-    expect(text).toContain('alice');
+    expect(text).toContain('example');
   });
 
   it('NULL 用 nullStr 显示', async () => {
@@ -194,7 +194,7 @@ describe('render aligned', () => {
       renderAligned(
         c,
         gen([
-          { Name: 'JK_MICROAPPS', Status: 'OPEN' },
+          { Name: 'EXAMPLE_NAME', Status: 'OPEN' },
           { Name: 'SYS', Status: 'EXPIRED' },
         ]),
         baseOpts,
@@ -267,7 +267,7 @@ describe('render aligned', () => {
 
 describe('render wrapped', () => {
   it('放得下时输出与 aligned 完全一致', async () => {
-    const data = () => gen([{ ID: 1, NAME: 'alice' }, { ID: 2, NAME: 'bob' }]);
+    const data = () => gen([{ ID: 1, NAME: 'example' }, { ID: 2, NAME: 'sample' }]);
     const a = await capture((out) => renderAligned(cols, data(), baseOpts, out));
     const w = await capture((out) =>
       renderWrapped(cols, data(), { ...baseOpts, format: 'wrapped', columns: 200 }, out)

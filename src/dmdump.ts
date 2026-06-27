@@ -176,14 +176,14 @@ program
     'after',
     `
 Examples:
-  dmdump --service prod                     dump every table in the connection schema (DDL+data) to stdout
-  dmdump --service prod -t patrol_point     single table
-  dmdump --service prod -t 'patrol_*'       wildcard
-  dmdump --service prod -n APP              all tables in schema APP
-  dmdump --service prod --schema-only       DDL only
-  dmdump --service prod --data-only         data only
-  dmdump --service prod -f backup.sql       write to a file
-  dmsql  --service dev  -f backup.sql       replay (no dmrestore needed)
+  dmdump --service example                     dump every table in the connection schema (DDL+data) to stdout
+  dmdump --service example -t sample_table     single table
+  dmdump --service example -t 'sample_*'       wildcard
+  dmdump --service example -n EXAMPLE          all tables in schema EXAMPLE
+  dmdump --service example --schema-only       DDL only
+  dmdump --service example --data-only         data only
+  dmdump --service example -f backup.sql       write to a file
+  dmsql  --service sample  -f backup.sql       replay (no dmrestore needed)
 
 Notes:
   Output is a plain .sql script; replay with dmsql -f. The script header sets ON_ERROR_STOP on.

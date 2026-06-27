@@ -24,10 +24,10 @@ CLI flag > service > DM* > 内置默认
 ### 示例
 
 ```bash
-export DMHOST=10.0.0.10 DMPORT=5236 DMUSER=APP
+export DMHOST=db.example.com DMPORT=5236 DMUSER=EXAMPLE
 dmsql -c 'select * from dual'   # 用环境变量连接
 
-DMSCHEMA=APP dmsql -c '...'      # 单次连接到 schema APP
+DMSCHEMA=EXAMPLE dmsql -c '...'  # 单次连接到 schema EXAMPLE
 ```
 
 ## 路径类变量

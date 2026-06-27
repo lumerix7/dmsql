@@ -39,19 +39,19 @@ describe('getCompletions', () => {
   const src = {
     keywords: SQL_KEYWORDS,
     metaCommands: META_COMMANDS,
-    tables: ['USERS', 'ORDERS'],
-    views: ['V_ACTIVE', 'V_SUMMARY'],
-    functions: ['FN_AUDIT', 'SP_REFRESH'],
-    schemas: ['SYSDBA', 'APP', 'OPS'],
-    aliases: ['prod', 'local'],
+    tables: ['EXAMPLE_TABLE', 'SAMPLE_TABLE'],
+    views: ['EXAMPLE_VIEW', 'SAMPLE_VIEW'],
+    functions: ['EXAMPLE_FUNCTION', 'SAMPLE_PROCEDURE'],
+    schemas: ['SYSDBA', 'EXAMPLE', 'SAMPLE'],
+    aliases: ['example', 'local'],
   };
   it('SQL 关键字补全', () => {
     const { matches } = getCompletions('sel', src);
     expect(matches).toContain('SELECT');
   });
   it('表名补全', () => {
-    const { matches } = getCompletions('select * from us', src);
-    expect(matches).toContain('USERS');
+    const { matches } = getCompletions('select * from example_t', src);
+    expect(matches).toContain('EXAMPLE_TABLE');
   });
   it('元命令补全', () => {
     const { matches, token } = getCompletions('\\d', src);
@@ -59,8 +59,8 @@ describe('getCompletions', () => {
     expect(matches).toEqual(expect.arrayContaining(['\\dt', '\\dn', '\\d']));
   });
   it('\\cservice 后补全 service 别名', () => {
-    const { matches } = getCompletions('\\cservice pr', src);
-    expect(matches).toEqual(['prod']);
+    const { matches } = getCompletions('\\cservice ex', src);
+    expect(matches).toEqual(['example']);
   });
   it('\\dservice 后补全 service 别名', () => {
     const { matches } = getCompletions('\\dservice lo', src);
@@ -91,40 +91,42 @@ describe('getCompletions', () => {
     expect(matches).toEqual(['auto']);
   });
   it('\\d 后补全表名', () => {
-    const { matches, token } = getCompletions('\\d us', src);
-    expect(token).toBe('us');
-    expect(matches).toContain('USERS');
+    const { matches, token } = getCompletions('\\d example_t', src);
+    expect(token).toBe('example_t');
+    expect(matches).toContain('EXAMPLE_TABLE');
   });
   it('\\dt 后补全表名 (非视图)', () => {
-    const { matches } = getCompletions('\\dt ord', src);
-    expect(matches).toContain('ORDERS');
-    expect(getCompletions('\\dt v_', src).matches).not.toContain('V_ACTIVE');
+    const { matches } = getCompletions('\\dt sample_t', src);
+    expect(matches).toContain('SAMPLE_TABLE');
+    expect(getCompletions('\\dt example_v', src).matches).not.toContain('EXAMPLE_VIEW');
   });
   it('\\dv / \\sv / \\ev 后补全视图名 (非表名)', () => {
-    expect(getCompletions('\\sv v_a', src).matches).toEqual(['V_ACTIVE']);
-    expect(getCompletions('\\ev v_s', src).matches).toEqual(['V_SUMMARY']);
-    expect(getCompletions('\\dv V_', src).matches).toEqual(['V_ACTIVE', 'V_SUMMARY']);
-    expect(getCompletions('\\sv ord', src).matches).not.toContain('ORDERS');
+    expect(getCompletions('\\sv example_v', src).matches).toEqual(['EXAMPLE_VIEW']);
+    expect(getCompletions('\\ev sample_v', src).matches).toEqual(['SAMPLE_VIEW']);
+    expect(getCompletions('\\dv example_v', src).matches).toEqual(['EXAMPLE_VIEW']);
+    expect(getCompletions('\\sv sample_t', src).matches).not.toContain('SAMPLE_TABLE');
   });
   it('\\d <name> 同时补表名与视图名 (对齐 psql)', () => {
     const { matches } = getCompletions('\\d ', src);
-    expect(matches).toEqual(expect.arrayContaining(['USERS', 'ORDERS', 'V_ACTIVE', 'V_SUMMARY']));
+    expect(matches).toEqual(
+      expect.arrayContaining(['EXAMPLE_TABLE', 'SAMPLE_TABLE', 'EXAMPLE_VIEW', 'SAMPLE_VIEW'])
+    );
   });
   it('+/S 修饰变体也正确分流 (\\sv+ / \\sf+ / \\dv+ / \\d+ / \\dtS)', () => {
-    expect(getCompletions('\\sv+ v_a', src).matches).toEqual(['V_ACTIVE']); // 视图, 不是表/空
-    expect(getCompletions('\\sf+ fn', src).matches).toEqual(['FN_AUDIT']); // 函数
-    expect(getCompletions('\\dv+ V_', src).matches).toEqual(['V_ACTIVE', 'V_SUMMARY']); // 视图
+    expect(getCompletions('\\sv+ example_v', src).matches).toEqual(['EXAMPLE_VIEW']); // 视图, 不是表/空
+    expect(getCompletions('\\sf+ example_f', src).matches).toEqual(['EXAMPLE_FUNCTION']); // 函数
+    expect(getCompletions('\\dv+ sample_v', src).matches).toEqual(['SAMPLE_VIEW']); // 视图
     expect(getCompletions('\\d+ ', src).matches).toEqual(
-      expect.arrayContaining(['USERS', 'V_ACTIVE'])
+      expect.arrayContaining(['EXAMPLE_TABLE', 'EXAMPLE_VIEW'])
     ); // 表+视图
-    expect(getCompletions('\\dtS ord', src).matches).toEqual(['ORDERS']); // 表
+    expect(getCompletions('\\dtS sample_t', src).matches).toEqual(['SAMPLE_TABLE']); // 表
   });
   it('\\sf / \\ef / \\df 后补全函数/过程名 (非表名)', () => {
-    expect(getCompletions('\\sf fn', src).matches).toEqual(['FN_AUDIT']);
-    expect(getCompletions('\\ef sp', src).matches).toEqual(['SP_REFRESH']);
-    expect(getCompletions('\\df FN', src).matches).toEqual(['FN_AUDIT']);
+    expect(getCompletions('\\sf example_f', src).matches).toEqual(['EXAMPLE_FUNCTION']);
+    expect(getCompletions('\\ef sample_p', src).matches).toEqual(['SAMPLE_PROCEDURE']);
+    expect(getCompletions('\\df EXAMPLE_F', src).matches).toEqual(['EXAMPLE_FUNCTION']);
     // 函数类不补表名
-    expect(getCompletions('\\sf us', src).matches).not.toContain('USERS');
+    expect(getCompletions('\\sf example_t', src).matches).not.toContain('EXAMPLE_TABLE');
   });
 });
 
@@ -141,7 +143,7 @@ describe('password reuse plan', () => {
   });
 
   it('切到同用户不同 host 的 service 时不复用当前密码', () => {
-    expect(shouldReusePassword(current, { host: '192.168.8.91', port: 5236, user: 'SYSDBA' })).toBe(false);
+    expect(shouldReusePassword(current, { host: 'db.example.com', port: 5236, user: 'SYSDBA' })).toBe(false);
   });
 
   it('目标 service 自带密码时不复用当前密码', () => {
@@ -221,18 +223,21 @@ describe('planConnect (\\c 决策)', () => {
     expect(planConnect('-', cur)).toEqual({ mode: 'schema', schema: 'SYSDBA' });
   });
   it('改用户 → reconnect, schema 沿用 (- 保留)', () => {
-    expect(planConnect('- app', cur)).toEqual({
+    expect(planConnect('- example_user', cur)).toEqual({
       mode: 'reconnect',
-      params: { host: '127.0.0.1', port: 5236, user: 'app', schema: 'SYSDBA' },
+      params: { host: '127.0.0.1', port: 5236, user: 'example_user', schema: 'SYSDBA' },
     });
   });
   it('改 schema + 用户 + 主机 + 端口 → reconnect', () => {
-    expect(planConnect('app bob db2 1521', cur)).toEqual({
+    expect(planConnect('example sample_user db.example.com 1521', cur)).toEqual({
       mode: 'reconnect',
-      params: { host: 'db2', port: 1521, user: 'bob', schema: 'APP' },
+      params: { host: 'db.example.com', port: 1521, user: 'sample_user', schema: 'EXAMPLE' },
     });
   });
   it('同用户同主机 (仅 schema 变) → schema, 不重连', () => {
-    expect(planConnect('app SYSDBA 127.0.0.1', cur)).toEqual({ mode: 'schema', schema: 'APP' });
+    expect(planConnect('example SYSDBA 127.0.0.1', cur)).toEqual({
+      mode: 'schema',
+      schema: 'EXAMPLE',
+    });
   });
 });
